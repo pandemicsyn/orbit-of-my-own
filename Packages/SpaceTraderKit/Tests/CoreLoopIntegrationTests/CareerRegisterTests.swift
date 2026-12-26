@@ -8,6 +8,17 @@ private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let gantry = ShipHullID(rawValue: "hull.gantry")
 
 private extension OrderTestRun {
+    /// The factory catalog before specialist hulls and their freight lanes shipped.
+    init(foundingOrigin origin: CaptainOrigin) throws {
+        try self.init(sellSpare: false, origin: origin)
+        catalog.hulls = catalog.hulls.filter { $0.value.isFoundingModel }
+        catalog.freightLanes.removeAll {
+            !$0.requiredCapabilities.isDisjoint(with: [.expressPost, .lineFreight, .deepPacket])
+        }
+        try #require(catalog.hulls.count == 15)
+        try #require(Set(catalog.hulls.keys) == FoundingEdition.models)
+    }
+
     /// Market sales keep the license balance and the cash flow in step.
     mutating func windfall(_ amount: Int) {
         state.ledger.cash.spotSales += amount
@@ -125,7 +136,7 @@ struct CareerRegisterTests {
     }
 
     @Test func entriesStayEarnedWhenPacksAddModelsAndBuildersLater() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
         for hull in game.catalog.hullsByPrice { game.state.recordPurchase(hull.id, catalog: game.catalog) }
         try game.state.checkCaptain(catalog: game.catalog)
         let complete = game.register
@@ -137,12 +148,14 @@ struct CareerRegisterTests {
         #expect(!lines.isEmpty && lines.allSatisfy { $0.goal > 1 && $0.isEarned })
         let yards = try #require(complete.distinction(.everyYard))
         let before = yards.goal
+        #expect(before == 4 && lines.count == 4)
+        #expect(complete.distinction(.builderLine(.meridian))?.goal == 3)
 
         var library = try game.catalog.installingContent(GameContent.northlight(), at: game.now)
         library = try library.installingContent(GameContent.lastCaravel(), at: game.now)
         game.catalog = library
         let added = library.hullsByPrice.filter { !$0.isFoundingModel }
-        #expect(!added.isEmpty)
+        #expect(added.count == 2)
         let launches = added.compactMap { $0.introduction?.launch ?? $0.production?.launch }
         let launch = try #require(launches.max())
         try game.send(.advanceTime(to: launch.addingDays(1)))
@@ -151,6 +164,7 @@ struct CareerRegisterTests {
         let grown = game.register
         #expect(grown.distinction(.baseRegister)?.earnedAt == founding.earnedAt)
         let all = try #require(grown.distinction(.fullRegister))
+        #expect(all.count == 15 && all.goal == 17)
         #expect(!all.isEarned && Set(all.advancing) == Set(added.map(\.id)))
         let wider = try #require(grown.distinction(.everyYard))
         #expect(wider.goal == before + 1 && wider.isEarned && wider.outgrown)
@@ -168,6 +182,101 @@ struct CareerRegisterTests {
         try game.state.checkCaptain(catalog: game.catalog)
     }
 
+    @Test(arguments: [false, true])
+    func factoryExpansionKeepsFoundingHonorsAndLaterLaunchesKeepTheFullRegister(carried: Bool) throws {
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
+        for hull in game.catalog.hullsByPrice { game.state.recordPurchase(hull.id, catalog: game.catalog) }
+        let foundingDay = carried ? nil : game.now
+        let keys = game.register.earned.map { $0.key.rawValue }.sorted()
+        #expect(keys.count == 8)
+        if carried {
+            // A pre-register collection carried forward by a repeat purchase in beta 26.
+            game.state.captain?.models?.wrappedValue.honors = nil
+            game.state.recordPurchase(.pipit, catalog: game.catalog)
+        }
+        let original = game.honors
+        let undated = carried ? keys : nil
+        #expect(game.state.captain?.models?.wrappedValue.carried == undated)
+        try game.pass(days: 1)
+        game.state = try game.sleep(0).state
+        game.catalog = GameContent.newCareer.catalog
+        try game.state.checkCaptain(catalog: game.catalog)
+        let expanded = game.register
+        #expect(game.honors == original)
+        #expect(expanded.earned.map { $0.key.rawValue }.sorted() == keys)
+        #expect(expanded.earned.allSatisfy { $0.earnedAt == foundingDay })
+        let base = try #require(expanded.distinction(.baseRegister))
+        #expect(base.goal == 15 && base.count == 15 && base.earnedAt == foundingDay)
+        let meridian = try #require(expanded.distinction(.builderLine(.meridian)))
+        #expect(meridian.outgrown && meridian.goal == 4 && meridian.advancing == [.bastion])
+        let kite = try #require(expanded.distinction(.builderLine(.kite)))
+        #expect(kite.outgrown && kite.goal == 4 && kite.advancing == [.shrike, .albatross])
+        let all = try #require(expanded.distinction(.fullRegister))
+        #expect(!all.isEarned && all.count == 15 && all.goal == 18)
+        #expect(all.advancing == [.shrike, .bastion, .albatross])
+        game.state.recordPurchase(.shrike, catalog: game.catalog)
+        game.state.recordPurchase(.bastion, catalog: game.catalog)
+        #expect(game.register.distinction(.fullRegister)?.isEarned == false)
+        #expect(game.honors == original)
+        try game.pass(days: 1)
+        game.state.recordPurchase(.albatross, catalog: game.catalog)
+        let fullDay = game.now
+        game.state = try game.sleep(0).state
+        #expect(game.register.registeredInService == 18)
+        #expect(game.register.open.isEmpty)
+        var expected = original ?? [:]
+        expected[CareerDistinctionKey.fullRegister.rawValue] = fullDay
+        #expect(game.honors == expected)
+        #expect(game.state.captain?.models?.wrappedValue.carried == undated)
+        try game.state.checkCaptain(catalog: game.catalog)
+
+        try game.launchNewModels()
+        let grown = game.register
+        let full = try #require(grown.distinction(.fullRegister))
+        #expect(full.outgrown && full.count == 18 && full.goal == 20 && full.earnedAt == fullDay)
+        #expect(grown.distinction(.baseRegister)?.earnedAt == foundingDay)
+        #expect(grown.distinction(.builderLine(.meridian))?.goal == 5)
+        #expect(grown.distinction(.everyYard)?.goal == 5)
+        #expect(game.honors == expected)
+        #expect(game.state.captain?.models?.wrappedValue.carried == undated)
+        try game.state.checkCaptain(catalog: game.catalog)
+    }
+
+    @Test func anUndatedCollectionCanSkipTheFoundingRelease() throws {
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
+        for hull in game.catalog.hullsByPrice { game.state.recordPurchase(hull.id, catalog: game.catalog) }
+        let keys = game.register.earned.map { $0.key.rawValue }.sorted()
+        game.state.captain?.models?.wrappedValue.honors = nil
+        game.state.captain?.models?.wrappedValue.carried = nil
+        game.catalog = GameContent.newCareer.catalog
+        let expanded = game.register
+        #expect(expanded.earned.map { $0.key.rawValue }.sorted() == keys)
+        #expect(expanded.earned.allSatisfy { $0.earnedAt == nil })
+        #expect(expanded.distinction(.builderLine(.meridian))?.outgrown == true)
+        #expect(expanded.distinction(.builderLine(.kite))?.outgrown == true)
+        #expect(expanded.distinction(.fullRegister)?.isEarned == false)
+        #expect(game.state.captain?.models?.wrappedValue.carried == nil)
+        try game.pass(days: 1)
+        game.state.recordPurchase(.bastion, catalog: game.catalog)
+        let restored = try game.sleep(0).state
+        #expect(restored.captain?.models?.wrappedValue.carried == keys)
+        #expect(restored.captain?.models?.wrappedValue.honors == nil)
+        try restored.checkCaptain(catalog: game.catalog)
+    }
+
+    @Test func currentCareersNeedTheSpecialistsEvenAfterAnEarlierCheckpoint() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        for hull in game.catalog.hullsByPrice where hull.isFoundingModel {
+            game.state.recordPurchase(hull.id, catalog: game.catalog)
+        }
+        try game.pass(days: 1)
+        #expect(game.register.distinction(.builderLine(.meridian))?.isEarned == false)
+        #expect(game.register.distinction(.builderLine(.kite))?.isEarned == false)
+        game.state.recordPurchase(.bastion, catalog: game.catalog)
+        #expect(game.register.distinction(.builderLine(.meridian))?.earnedAt == game.now)
+        #expect(game.register.distinction(.builderLine(.kite))?.isEarned == false)
+    }
+
     @Test func anEarlierCareerShowsMetEntriesWithoutInventingADate() throws {
         var game = try OrderTestRun(sellSpare: false, origin: .ownName)
         game.state.captain?.models = nil
@@ -178,7 +287,7 @@ struct CareerRegisterTests {
     }
 
     @Test func anEarlierCareerKeepsMetEntriesWhenGoalsGrowAndAfterItsNextPurchase() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
         for hull in game.catalog.hullsByPrice { game.state.recordPurchase(hull.id, catalog: game.catalog) }
         // As a beta 25 save: the same collection, no register entries.
         game.state.captain?.models?.wrappedValue.honors = nil
@@ -209,7 +318,7 @@ struct CareerRegisterTests {
         let first = try #require(added.first)
         game.state.recordPurchase(first.id, catalog: game.catalog)
         let book = try #require(game.state.captain?.models?.wrappedValue)
-        #expect(Set(book.carried ?? []).isSuperset(of: kept.map(\.rawValue)))
+        #expect(book.carried == kept.map(\.rawValue).sorted())
         #expect(book.honors == nil)
         try game.state.checkCaptain(catalog: game.catalog)
         for key in kept { #expect(game.register.distinction(key)?.earnedAt == nil) }
@@ -221,7 +330,7 @@ struct CareerRegisterTests {
     }
 
     @Test func titleRecordsDateWhenAnEarlierCollectionMetALine() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
         game.earlierMeridianCareer()
         try game.pass(days: 1)
         game.own("mule", serial: 81)
@@ -239,12 +348,14 @@ struct CareerRegisterTests {
         #expect(game.register.distinction(.builderLine(.meridian))?.isEarned == true)
     }
 
-    @Test func anEarlierCheckpointKeepsALineAfterALaterPurchase() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+    @Test(arguments: [false, true])
+    func anEarlierCheckpointKeepsALineAfterALaterPurchase(expanded: Bool) throws {
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
         game.earlierMeridianCareer()
         try game.pass(days: 1)
         game.own("mule", serial: 81)
         game.own("caravel", serial: 82)
+        if expanded { game.catalog = GameContent.newCareer.catalog }
         try game.launchNewModels()
         // A beta 25 purchase after the launch moves the newest acquisition
         // past it. The earlier title records still show the full line.
@@ -255,18 +366,20 @@ struct CareerRegisterTests {
         try game.state.checkCaptain(catalog: game.catalog)
     }
 
-    @Test func modelsAcquiredAfterALaunchDoNotEarnTheOldGoal() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+    @Test(arguments: [false, true])
+    func modelsAcquiredAfterALaunchDoNotEarnTheOldGoal(expanded: Bool) throws {
+        var game = try OrderTestRun(foundingOrigin: .beltRat)
         game.earlierMeridianCareer()
+        if expanded { game.catalog = GameContent.newCareer.catalog }
         try game.launchNewModels()
         game.own("mule", serial: 81)
         game.own("caravel", serial: 82)
         let line = try #require(game.register.distinction(.builderLine(.meridian)))
-        #expect(!line.isEarned && line.remaining == 1)
+        #expect(!line.isEarned && line.remaining == (expanded ? 2 : 1))
     }
 
     @Test func aLaterNativeFactoryHullKeepsTheFoundingEntryAcrossARestore() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        var game = try OrderTestRun(foundingOrigin: .ownName)
         let founding = game.catalog.hullsByPrice.filter(\.isFoundingModel)
         #expect(Set(founding.map(\.id)) == FoundingEdition.models)
         #expect(founding.allSatisfy { $0.introduction == nil && !$0.isSuccessor })
@@ -317,7 +430,7 @@ struct CareerRegisterTests {
     }
 
     @Test func aCatalogWithoutFoundingModelsCanStillHoldTheFullRegister() throws {
-        let game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        let game = try OrderTestRun(foundingOrigin: .ownName)
         let pipit = try #require(game.catalog.hulls[.pipit])
         func hull(_ id: String, _ builder: Shipbuilder) -> ShipHullDefinition {
             ShipHullDefinition(

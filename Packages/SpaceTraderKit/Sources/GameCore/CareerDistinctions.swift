@@ -266,9 +266,32 @@ extension GameState {
     /// title record has rolled off, cannot be recovered.
     func earlierHonors(registered: Set<ShipHullID>, book: ModelBook?, catalog: GameCatalog) -> Set<String> {
         var carried = Set(book?.carried ?? [])
-        for checkpoint in acquisitionCheckpoints(registered: registered, catalog: catalog) where checkpoint.time < currentTime {
+        let checkpoints = acquisitionCheckpoints(registered: registered, catalog: catalog)
+        for checkpoint in checkpoints where checkpoint.time < currentTime {
             for entry in distinctions(registered: checkpoint.models, dated: [:], carried: [], catalog: catalog, at: checkpoint.time)
             where entry.met && book?.honors?[entry.key.rawValue] == nil {
+                carried.insert(entry.key.rawValue)
+            }
+        }
+        // A trade-up always leaves an entry since beta 26. Without either
+        // kind of entry, that purchase predates the register. Later factory
+        // models have no launch date, so exclude them when reconstructing
+        // those builder lines. Keep dated pack launches at each checkpoint.
+        guard book?.honors == nil, book?.carried == nil else { return carried }
+        let start = startingTier(in: catalog)
+        let models = registered.compactMap { catalog.hulls[$0] }
+        func laterFactoryModel(_ hull: ShipHullDefinition) -> Bool {
+            !hull.isFoundingModel && hull.firstSale == nil
+        }
+        guard models.contains(where: { $0.tier.registerBandOrder > start.registerBandOrder }),
+              !models.contains(where: laterFactoryModel),
+              catalog.hulls.values.contains(where: laterFactoryModel) else { return carried }
+        var earlier = catalog
+        earlier.hulls = catalog.hulls.filter { !laterFactoryModel($0.value) }
+        for checkpoint in checkpoints where checkpoint.time <= currentTime {
+            for entry in distinctions(registered: checkpoint.models, dated: [:], carried: [],
+                                      catalog: earlier, at: checkpoint.time)
+            where entry.family == .builder && entry.met {
                 carried.insert(entry.key.rawValue)
             }
         }
