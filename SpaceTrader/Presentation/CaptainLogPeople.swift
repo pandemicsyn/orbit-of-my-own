@@ -167,7 +167,8 @@ struct LogPerson: Identifiable, Equatable {
     var id: String {
         switch key {
         case .builtIn(let id): "person." + id
-        case .guest(let namespace, let contact): "guest." + namespace + "." + contact
+        // Pack namespaces cannot contain "/", so the pair stays unique.
+        case .guest(let namespace, let contact): "guest." + namespace + "/" + contact
         }
     }
 
@@ -177,6 +178,13 @@ struct LogPerson: Identifiable, Equatable {
     var signature: String {
         guard let pack else { return name }
         return name + "  ·  " + pack
+    }
+
+    /// The same, without repeating a title shown beside it. A guest is
+    /// always marked as a story pack.
+    func signature(beside title: String) -> String {
+        guard let pack else { return name }
+        return name + "  ·  " + (pack == title ? "Story pack" : pack)
     }
 }
 
@@ -208,8 +216,13 @@ struct LogRequest: Identifiable, Equatable {
     let deadline: GameTime?
     /// Set when the deadline has passed but the clock has not filed it yet.
     let lapsed: Bool
+    /// The bid already signed and aboard, which the captain is carrying.
+    var carrying: FreightOffer? = nil
     let stakes: [String]
     let warning: String?
+
+    /// Still needs the captain: open, not lapsed and not already aboard.
+    var needsAnswer: Bool { !lapsed && carrying == nil }
 }
 
 struct LogPort: Identifiable, Equatable {
@@ -279,7 +292,8 @@ struct CaptainLogPeople {
                 let writer = person(step.sender)
                 cards[writer]?.memories.append(LogMemory(id: "\(run.id)/\(visit.id)/letter", at: visit.openedAt,
                                                          kind: .letter, title: arc.title, detail: step.message))
-                if let decision = visit.decision, let outcome = decision.outcome(in: step) {
+                if let decision = visit.decision {
+                    guard let outcome = decision.outcome(in: step) else { continue }
                     let job = step.jobs.first { $0.id == decision.job }
                     let kind: LogMemory.Kind = switch decision.reason {
                     case .delivered: .delivered
@@ -297,21 +311,23 @@ struct CaptainLogPeople {
                     cards[answerer]?.memories.append(memory)
                     if answerer != writer { cards[writer]?.memories.append(memory) }
                 } else {
-                    cards[writer]?.waiting += 1
-                    requests.append(Self.request(run: run, visit: visit, step: step, arc: arc, writer: writer,
-                                                 name: cards[writer]?.name ?? step.sender, state: state, catalog: catalog))
+                    let ask = Self.request(run: run, visit: visit, step: step, arc: arc, writer: writer,
+                                           name: cards[writer]?.name ?? step.sender, state: state, catalog: catalog)
+                    if ask.needsAnswer { cards[writer]?.waiting += 1 }
+                    requests.append(ask)
                 }
             }
         }
 
         for job in registry.commissions where job.available(to: record) {
             let key = LogCast.author(of: job.id).map(builtIn)
-            if let key { cards[key]?.waiting += 1 }
+            let signed = state.activeJourney?.manifest.contract.flatMap { $0.commission == job.id ? $0 : nil }
+            if let key, signed == nil { cards[key]?.waiting += 1 }
             requests.append(LogRequest(
                 id: "commission." + job.id.rawValue, source: .commission(job.id), person: key,
                 sender: key.flatMap { cards[$0]?.name } ?? job.sender,
                 title: job.lanes.first?.name ?? "Private commission", offers: [], deadline: nil, lapsed: false,
-                stakes: [], warning: nil))
+                carrying: signed, stakes: [], warning: nil))
         }
 
         people = cards.values.map { card in
@@ -359,10 +375,11 @@ struct CaptainLogPeople {
             }
             stakes.append(line)
         }
+        let signed = state.activeJourney?.manifest.contract.flatMap { visit.offers.contains($0) ? $0 : nil }
         return LogRequest(
             id: "\(run.id)/\(visit.id)", source: .campaign(run: run.id, step: visit.id), person: writer,
             sender: name, title: arc.title, offers: visit.offers, deadline: visit.deadline,
-            lapsed: state.currentTime >= visit.deadline, stakes: stakes,
+            lapsed: signed == nil && state.currentTime >= visit.deadline, carrying: signed, stakes: stakes,
             warning: step.missed.industry.map { "If the deadline passes · " + $0.summary(in: catalog) })
     }
 
@@ -373,7 +390,7 @@ struct CaptainLogPeople {
         let homes = registry.homes.filter { catalog.stations[$0] != nil }
         let further = Set(record.visits.keys).union(deliveries.keys)
             .subtracting(homes).filter { catalog.stations[$0] != nil }
-            .sorted { catalog.portName($0) < catalog.portName($1) }
+            .sorted { (catalog.portName($0), $0.rawValue) < (catalog.portName($1), $1.rawValue) }
         return (homes + further).map { port in
             LogPort(id: port, deliveries: deliveries[port, default: 0], firstVisit: record.visits[port],
                     home: homes.contains(port))

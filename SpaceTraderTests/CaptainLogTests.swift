@@ -106,6 +106,38 @@ struct CaptainLogTests {
         #expect(card.waiting == 0 && !after.waiting.contains { $0.person == guest.key })
     }
 
+    /// A bid already signed and aboard is under way, not waiting on an
+    /// answer, and a guest stays marked as a story pack beside its title.
+    @Test
+    func aSignedDispatchIsUnderWayRatherThanWaiting() throws {
+        let store = try delivered()
+        try store.installContent(GameContent.familyBusiness())
+        let run = try #require(store.state.correspondence.first)
+        let visit = try #require(run.active)
+        let offer = try #require(visit.offers.first)
+        let ship = try #require(store.state.player.activeShip)
+        try #require(store.state.player.currentStation == offer.origin)
+        let before = try cast(store)
+        let open = try #require(before.waiting.first { $0.source == .campaign(run: run.id, step: visit.id) })
+        #expect(open.needsAnswer && open.carrying == nil)
+        let guest = try #require(before.person(open.person))
+        #expect(guest.waiting == 1)
+        #expect(guest.signature(beside: run.id) != guest.name)
+        #expect(guest.signature(beside: "The Family Business").hasSuffix("Story pack"), "A guest stays marked")
+
+        let held = store.state.player.ownedShips[ship]?.freeCargo[offer.commodity] ?? 0
+        if held < offer.quantity {
+            try #require(store.send(.buy(commodity: offer.commodity, quantity: offer.quantity - held,
+                                         station: offer.origin, ship: ship)).wasAccepted)
+        }
+        try #require(store.send(.signAndDepart(offer: offer.id, burnProfile: .economy, ship: ship)).wasAccepted)
+        let after = try cast(store)
+        let signed = try #require(after.waiting.first { $0.id == open.id })
+        #expect(signed.carrying == offer && !signed.needsAnswer && !signed.lapsed)
+        #expect(after.person(open.person)?.waiting == 0, "Nobody waits on work already aboard")
+        #expect(Set(after.people.map(\.id)).count == after.people.count)
+    }
+
     @Test(arguments: [(CaptainOrigin.ownName, "dad"), (.offWatch, "tamsin"), (.beltRat, "imani"), (.corporate, "meridian")])
     func theFirstLetterComesFromSomeoneTheOriginKnows(_ origin: CaptainOrigin, _ id: String) throws {
         let store = try signed(origin)

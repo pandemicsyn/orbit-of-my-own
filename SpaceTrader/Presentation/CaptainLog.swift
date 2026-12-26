@@ -17,6 +17,8 @@ extension EnvironmentValues {
 /// A child view for the log's reserved Shipbuilders destination. It gets
 /// the store, the dock when the captain is aboard at a berth, and the log's
 /// close action, so it can hand off to the yard or the freight desk.
+/// The log's close key owns Esc while this desk is showing; a child that
+/// pushes its own detail should offer a visible back key without Esc.
 struct ShipbuildersDesk: Sendable {
     let content: @MainActor @Sendable (GameStore, Dock?, @escaping () -> Void) -> AnyView
 
@@ -172,7 +174,7 @@ struct CaptainLog: View {
             let width = min(1_260, max(270, proxy.size.width - (narrow ? 16 : 48)))
             let height = min(920, max(210, proxy.size.height - (narrow ? 12 : 44)))
             VStack(spacing: 0) {
-                header(narrow: narrow)
+                header(narrow: narrow, cast: cast)
                 DockRule()
                 if narrow {
                     tabs(cast, vertical: false).padding(.horizontal, 8).padding(.vertical, 4)
@@ -203,13 +205,19 @@ struct CaptainLog: View {
                 .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         .onAppear { if record.hasMail { store.send(.readCaptainLog) } }
-        .onChange(of: license) { person = nil; desk = .mail; unread = [] }
+        .onChange(of: license) {
+            // Another career in the same window: its own unread letters.
+            person = nil
+            desk = .mail
+            unread = Set(record.log.dropFirst(record.readCount).map(\.id))
+            if record.hasMail { store.send(.readCaptainLog) }
+        }
         .accessibilityIdentifier("captain.panel")
     }
 
     // MARK: Frame
 
-    private func header(narrow: Bool) -> some View {
+    private func header(narrow: Bool, cast: CaptainLogPeople) -> some View {
         HStack(spacing: 12) {
             RegistrySeal().frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 1) {
@@ -228,7 +236,9 @@ struct CaptainLog: View {
                     .overlay { Rectangle().stroke(PortPalette.brass.opacity(0.6)) }
                     .help(license.name + " · " + license.callsign)
             }
-            CloseKey(handlesEscape: person == nil, panel: "captain’s log", action: close)
+            // Esc goes back from a person first. A child Shipbuilders desk
+            // leaves Esc to this key.
+            CloseKey(handlesEscape: cast.person(person) == nil, panel: "captain’s log", action: close)
                 .accessibilityIdentifier("captain.close")
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
@@ -244,7 +254,8 @@ struct CaptainLog: View {
         }
         if state.beltFlight != nil { return "On a belt shift" }
         guard let port = state.player.currentStation else { return GameTimeText.day(state.currentTime) }
-        return (dock == nil ? "On foot at " : "Docked at ") + catalog.portName(port)
+        if dock != nil { return "Docked at " + catalog.portName(port) }
+        return (state.player.boardedShip == nil ? "On foot at " : "At ") + catalog.portName(port)
     }
 
     private func rail(_ cast: CaptainLogPeople) -> some View {
@@ -269,7 +280,8 @@ struct CaptainLog: View {
 
     private func badge(_ item: CaptainLogDesk, _ cast: CaptainLogPeople) -> Int {
         switch item {
-        case .mail: cast.waiting.filter { !$0.lapsed }.count + unread.count
+        // Standing commissions don't light the key; only answers do.
+        case .mail: cast.waiting.filter { $0.needsAnswer && $0.deadline != nil }.count + unread.count
         case .people: cast.people.filter { $0.waiting > 0 }.count
         default: 0
         }
@@ -280,7 +292,8 @@ struct CaptainLog: View {
             let active = desk == item
             let count = badge(item, cast)
             Button {
-                if desk != item { desk = item; person = nil }
+                desk = item
+                person = nil
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: item.icon).frame(width: 20)
@@ -367,7 +380,8 @@ struct CaptainLog: View {
     private func mail(_ cast: CaptainLogPeople, narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             if !cast.waiting.isEmpty {
-                InstrumentLabel("Waiting on you  ·  \(cast.waiting.count)", tone: PortPalette.brass)
+                let open = cast.waiting.filter(\.needsAnswer).count
+                InstrumentLabel(open > 0 ? "Waiting on you  ·  \(open)" : "Under way", tone: PortPalette.brass)
                 ForEach(cast.waiting) { ask in
                     LogRequestCard(store: store, ask: ask, person: cast.person(ask.person), dock: dock,
                                    registry: registry, record: record, close: close)
@@ -379,7 +393,8 @@ struct CaptainLog: View {
                 switch item {
                 case .moment(let entry):
                     LogLetter(store: store, record: record, registry: registry, entry: entry,
-                              person: LogCast.author(of: entry.id, origin: license.origin)
+                              // The captain's own postcard stays signed by the captain.
+                              person: entry.id == .postcard ? nil : LogCast.author(of: entry.id, origin: license.origin)
                                   .flatMap { cast.person(.builtIn($0)) },
                               fresh: unread.contains(entry.id), dock: dock, close: close)
                 case .dispatch(let run, let visit):
@@ -490,7 +505,7 @@ struct CaptainLog: View {
     private func standing(_ cast: CaptainLogPeople, narrow: Bool) -> some View {
         let ports = cast.standing
         return VStack(alignment: .leading, spacing: 10) {
-            InstrumentLabel("Port standing  ·  \(record.visits.count) of \(catalog.stations.count) ports reached",
+            InstrumentLabel("Port standing  ·  \(ports.filter { $0.firstVisit != nil }.count) of \(catalog.stations.count) ports reached",
                             tone: PortPalette.keyLight)
             Text("Two signed deliveries to a port earn 5% more base pay on regular jobs bound there.")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -805,7 +820,7 @@ private struct LogLetter: View {
     @ViewBuilder private func face(_ from: String) -> some View {
         if person != nil {
             LogFace(person: person, side: 46)
-        } else if entry.id == .gardens {
+        } else if entry.id == .gardens || entry.id == .postcard {
             CaptainPhoto(portrait: license.portrait, side: 46)
         } else if let art = authority {
             Image(art).resizable().interpolation(.high).frame(width: 46, height: 46).accessibilityHidden(true)
@@ -846,7 +861,7 @@ private struct LogDispatch: View {
                         .accessibilityLabel("Open " + (card?.name ?? step.sender))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(arc.title).font(.system(size: 17, weight: .bold))
-                        Text(card?.pack == arc.title ? card?.name ?? step.sender : card?.signature ?? step.sender)
+                        Text(card?.signature(beside: arc.title) ?? step.sender)
                             .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
                     }
                     Spacer(minLength: 0)
@@ -881,6 +896,12 @@ private struct LogDispatch: View {
             }
             Label(text + "  ·  " + GameTimeText.day(decision.at), systemImage: "checkmark.seal")
                 .font(.callout.bold()).foregroundStyle(tone)
+        } else if let ask = cast.waiting.first(where: { $0.id == "\(run.id)/\(visit.id)" }), ask.carrying != nil {
+            Label("Signed  ·  aboard, due " + GameTimeText.day(visit.deadline), systemImage: "shippingbox.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.good)
+        } else if store.state.currentTime >= visit.deadline {
+            Label("Deadline passed  ·  filing", systemImage: "clock.badge.xmark")
+                .font(.callout.bold()).foregroundStyle(PortPalette.warning)
         } else {
             Label("Awaiting reply  ·  due " + GameTimeText.day(visit.deadline), systemImage: "clock")
                 .font(.callout.bold()).foregroundStyle(PortPalette.brass)
@@ -909,7 +930,7 @@ struct LogRequestCard: View {
                 LogFace(person: person, fallback: ask.sender, side: 54)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(ask.title).font(.headline)
-                    Text(person?.pack == ask.title ? ask.sender : person?.signature ?? ask.sender)
+                    Text(person?.signature(beside: ask.title) ?? ask.sender)
                         .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
                     due
                 }
@@ -931,12 +952,17 @@ struct LogRequestCard: View {
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PortPalette.instrument, in: ClippedPlate())
-        .overlay { ClippedPlate().stroke(ask.lapsed ? PortPalette.seam : PortPalette.brass.opacity(0.6)) }
+        .overlay { ClippedPlate().stroke(ask.needsAnswer ? PortPalette.brass.opacity(0.6) : PortPalette.seam) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("captain.request." + ask.id)
     }
 
     @ViewBuilder private var due: some View {
+        if let signed = ask.carrying {
+            Label("Signed · \(signed.lane.name) aboard for \(catalog.portName(signed.destination))",
+                  systemImage: "shippingbox.fill")
+                .font(.caption.bold()).foregroundStyle(PortPalette.good)
+        }
         if let deadline = ask.deadline {
             let left = deadline.elapsedSeconds - state.currentTime.elapsedSeconds
             Text(ask.lapsed ? "Deadline passed " + GameTimeText.day(deadline) + " · filing on the next clock tick"
@@ -949,7 +975,7 @@ struct LogRequestCard: View {
     @ViewBuilder private var actions: some View {
         switch ask.source {
         case .campaign(let id, _):
-            if !ask.lapsed, let run = state.correspondence.first(where: { $0.id == id }) {
+            if ask.needsAnswer, let run = state.correspondence.first(where: { $0.id == id }) {
                 let local = ask.offers.filter { offer in
                     state.player.currentStation == offer.origin &&
                         dock?.desk.jobs(to: offer.destination).contains(where: { $0.id == offer.id }) == true
@@ -1000,6 +1026,7 @@ struct LogRequestCard: View {
             return "In flight to \(catalog.portName(flight.destination)). Review the terms when you dock."
         }
         if state.passage != nil { return "Aboard a Starliner. Loads at \(load) once you’re back with a ship." }
+        if state.beltFlight != nil { return "On a belt shift. Loads at \(load) once you’re back at a berth." }
         guard let port = state.player.currentStation else { return "Loads at \(load)." }
         if dock == nil { return "On foot at \(catalog.portName(port)). Loads at \(load). Board a ship to sign." }
         if origins.contains(port) { return "Loads here. Decline from the Inbox at a free berth." }

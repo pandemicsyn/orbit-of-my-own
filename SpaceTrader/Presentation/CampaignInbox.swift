@@ -115,7 +115,7 @@ struct CampaignLink: View {
     private func lines(_ title: String, sender: LogPerson, letter: CampaignRun.Visit) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.callout.bold())
-            Text(sender.signature).foregroundStyle(PortPalette.instrumentBlue)
+            Text(sender.signature(beside: title)).foregroundStyle(PortPalette.instrumentBlue)
             Text(status(letter)).foregroundStyle(tone(letter))
         }.font(.caption).multilineTextAlignment(.leading).lineLimit(2)
     }
@@ -137,7 +137,10 @@ struct CampaignLink: View {
 
     private func due(_ letter: CampaignRun.Visit) -> String {
         var text = "Due " + GameTimeText.day(letter.deadline)
-        if let now { text += " · " + GameTimeText.interval(letter.deadline.elapsedSeconds - now.elapsedSeconds) + " left" }
+        if let now {
+            let left = letter.deadline.elapsedSeconds - now.elapsedSeconds
+            text = left > 0 ? text + " · " + GameTimeText.interval(left) + " left" : "Deadline passed · filing"
+        }
         if letter.offers.count > 1 { text += " · \(letter.offers.count) bids" }
         return text
     }
