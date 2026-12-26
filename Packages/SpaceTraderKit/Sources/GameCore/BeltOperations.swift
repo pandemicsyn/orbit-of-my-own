@@ -119,6 +119,8 @@ extension GameState {
         // Through freight that lapsed during the shift is free cargo again.
         releaseLapsedConsignments()
         beltReceipts = [receipt] + beltReceipts.prefix(7)
+        // The return is a paid trip that can qualify a letter at the hub.
+        if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
         // A local loop may cross a posting. Returning early never renews
         // the same freight deadline, so the urgent departure is a real choice.
         if let stamp = board.postedAt, currentTime.elapsedSeconds - stamp.elapsedSeconds < FreightBoard.interval {

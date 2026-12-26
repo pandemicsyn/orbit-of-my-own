@@ -192,10 +192,12 @@ public struct MerchantRegistry: Codable, Equatable, Sendable {
     public let postcardPrompt: CaptainMoment
     public let milestones: [StoryMilestone]
     public let commissions: [CommissionDefinition]
+    /// Kite, Meridian, Caldera and Pelagic standing. See `BuilderStanding`.
+    public let builders: [BuilderRelationship]
 
     package init(homes: [StationID], earth: StationID, ceres: StationID, venus: StationID,
                  mail: CommodityID, postcardPrompt: CaptainMoment, milestones: [StoryMilestone],
-                 commissions: [CommissionDefinition]) {
+                 commissions: [CommissionDefinition], builders: [BuilderRelationship] = []) {
         self.homes = homes
         self.earth = earth
         self.ceres = ceres
@@ -204,6 +206,7 @@ public struct MerchantRegistry: Codable, Equatable, Sendable {
         self.postcardPrompt = postcardPrompt
         self.milestones = milestones
         self.commissions = commissions
+        self.builders = builders
     }
 
     public func milestone(_ id: CaptainMoment) -> StoryMilestone? { milestones.first { $0.id == id } }
@@ -253,5 +256,6 @@ public struct MerchantRegistry: Codable, Equatable, Sendable {
         guard milestone(postcardPrompt) != nil, commissions.allSatisfy({ known.contains($0.unlockedBy) }) else {
             throw invalid
         }
+        try validateBuilders(in: catalog)
     }
 }

@@ -241,13 +241,15 @@ extension GameState {
 
     /// Quote the benefit once, at posting. The locked lane price flows through
     /// the planner, manifest, receipt and accounting like any other contract.
-    func premiums(for lane: FreightLane, registry: MerchantRegistry) -> [FreightPremium] {
+    /// An earned mail rate counts only on boards posted after it was earned,
+    /// and one contract never carries both the miners' and courier rates.
+    func premiums(for lane: FreightLane, registry: MerchantRegistry, postedAt: GameTime? = nil) -> [FreightPremium] {
         guard let captain else { return [] }
         var premiums: [FreightPremium] = []
-        switch captain.license.origin {
-        case .beltRat where lane.origin == registry.ceres: premiums.append(.minersRate)
-        case .courier where lane.commodity == registry.mail: premiums.append(.courierRate)
-        default: break
+        if lane.commodity == registry.mail, captain.holds(.mailRate, at: postedAt ?? currentTime) {
+            premiums.append(.courierRate)
+        } else if captain.license.origin == .beltRat, lane.origin == registry.ceres {
+            premiums.append(.minersRate)
         }
         if captain.jobs(at: lane.destination) >= 2 { premiums.append(.regular) }
         return premiums
@@ -255,11 +257,11 @@ extension GameState {
 
     public var fittingPrice: Int {
         let base = UtilityFitting.price
-        return captain?.license.origin == .dockworker ? base * 4 / 5 : base
+        return captain?.holds(.partsRate) == true ? base * 4 / 5 : base
     }
 
     public func purchasePrice(for model: ShipHullDefinition) -> Int {
-        guard captain?.license.origin == .corporate, model.builder == .meridian else { return model.price }
+        guard model.builder == .meridian, captain?.holds(.hullRate) == true else { return model.price }
         return model.price - model.price / 20
     }
 }

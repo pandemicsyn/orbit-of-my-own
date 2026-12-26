@@ -1,6 +1,7 @@
 import Foundation
 import GameContent
 import GameCore
+import ImageIO
 import Testing
 
 struct GameContentTests {
@@ -18,6 +19,22 @@ struct GameContentTests {
             let profile = try #require(guest.profile)
             #expect(guest.name == profile.name && guest.role == profile.role)
             #expect(!profile.bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    @Test func contactPortraitsMatchTheirExportedImageSets() throws {
+        let contacts = AssetManifest.contactPortraits
+        #expect(contacts.count == 12 && Set(contacts).count == 12)
+        #expect(Set(contacts).isSubset(of: AssetManifest.all))
+        #expect(Set(contacts).isDisjoint(with: AssetManifest.captainPortraits + AssetManifest.passengerPortraits))
+        let project = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+        let catalog = project.appendingPathComponent("SpaceTrader/Assets.xcassets")
+        for contact in contacts {
+            let image = catalog.appendingPathComponent("\(contact.rawValue).imageset/\(contact.rawValue).png")
+            let source = try #require(CGImageSourceCreateWithURL(image as CFURL, nil), "Missing \(contact.rawValue)")
+            let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            #expect(properties[kCGImagePropertyPixelWidth] as? Int == 256, "\(contact.rawValue) width")
+            #expect(properties[kCGImagePropertyPixelHeight] as? Int == 256, "\(contact.rawValue) height")
         }
     }
 

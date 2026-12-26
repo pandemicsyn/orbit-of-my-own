@@ -48,7 +48,7 @@ extension GameState {
                 throw CommandRejection(.incompatibleHull, "This part does not fit the \(model.displayName).")
             }
             builder = installation(part, on: ship, at: port, model: model)
-            if builder.parts > 0, !catalog.suppliers(of: part, for: model, on: currentTime).contains(port) {
+            if builder.parts > 0, !systemSuppliers(of: part, for: model, catalog: catalog).contains(port) {
                 throw CommandRejection(.dealerUnavailable, "Check the workshop for ports stocking \(part.spec.name).")
             }
         }

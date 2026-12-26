@@ -268,6 +268,10 @@ public struct GameState: Codable, Equatable, Sendable {
     /// The exchange opens the wire after the first freight delivery.
     public internal(set) var world: WorldCalendar?
     var campaignHistory: [CampaignRun]?
+    /// The built-in personal edition this career has been checked against,
+    /// set at the first evaluation once the wire is open. Absent from earlier
+    /// saves, which open a qualifying letter once at their checkpoint.
+    var personalMailEdition: Int?
     var supplierHistory: [SupplyDecision]?
     var commissions: [WireCommission]?
     var master: MasterDesk?
@@ -347,6 +351,15 @@ extension GameState {
         try copy.checkConsignments(catalog: catalog)
         try copy.checkVoyagePlans(catalog: catalog)
         try copy.checkStandingPresets(catalog: catalog)
+        // A career saved before personal mail shipped opens its own letter at
+        // the checkpoint. A later save already holds it, and its edition stamp
+        // keeps a deleted history from being sent again.
+        if copy.personalMailEdition == nil {
+            guard !copy.campaigns.contains(where: { $0.source.isPersonal }) else {
+                throw CommandRejection(.invalidState, "The correspondence, industry records and signed freight disagree.")
+            }
+            if !catalog.stories.isEmpty { try copy.beginPersonalCampaigns(catalog: catalog) }
+        }
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)

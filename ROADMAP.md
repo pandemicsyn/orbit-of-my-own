@@ -168,7 +168,7 @@ After **Arcadia coolant**, the captain at Mars can take [Belt Three spares](WORL
 - **Help Finch.** Deliver the cells to Earth-Luna. Harbormaster Elara Finch calls you next time a rush mail run to Mars opens. Completing it puts you on Director Cassian Rook’s short list for priority machinery work back to Ceres.
 - **Keep the door open.** Ordinary deliveries earn another introduction if a captain misses the crisis or declines the job. The board checks stock, buyer capacity and deadlines before offering work. Signing still requires the captain, ship and cargo at the departure port.
 
-Two paid deliveries to the same port earn 5% more base pay on regular jobs bound there. The board and receipts list the premiums. The log keeps the introductions even after an individual offer expires. Manufacturer commissions and regional fitting privileges remain future work.
+Two paid deliveries to the same port earn 5% more base pay on regular jobs bound there. The board and receipts list the premiums. The log keeps the introductions even after an individual offer expires. [Builder commissions and regional fitting privileges](#work-that-builds-a-name) extend these relationships in beta 26.
 
 **Verified in [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift).** Earn a Mule, leave the Pipit at Earth-Luna, take the Mule to Mars and pay for a Starliner back to the packet to work for Finch. The forecast accounts for fare and travel time. Other runs cover all three Vale load sizes, missed introductions, repeat buyers and single settlement across reloads.
 
@@ -267,7 +267,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** [Ceres is in the Main Belt](https://science.nasa.gov/dwarf-planets/ceres/facts/). The [Lantern Cooperative](MAIN_BELT.md) moves between three short leases. Run food and machinery from the station, reserve fuel to get back and bring an ore share to the Arcadia foundries. A rich seam attracts a buyer. A missed supply slows extraction. Signed terms survive a lease change. Storage, parking and passenger service stay at Ceres.
 
-**Playtest.** On day 12, sell the Dockworker’s spare machine and compare departures to Mars. Serving the crew first raises Economy net by 196 cr. With Express, leaving now protects a priority bonus and pays 12 cr more. The [regression test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/BeltTests.swift) checks both choices on the same posting.
+**Playtest.** On day 12, sell the Belt Rat’s spare machine and compare departures to Mars. Serving the crew first raises Economy net by 196 cr. With Express, leaving now protects a priority bonus and pays 12 cr more. The [regression test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/BeltTests.swift) checks both choices on the same posting.
 
 **Second Belt port, playable.** [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) buys ore and water, grinds bearing sets and ships replacement machinery to the mines. Examiner Tova Bell runs Gauge House. Supply Ceres or Mars for several years to fund a workshop, then take its installation job from Vesta. See [Orbit Evolution Stage 6](ORBIT_EVOLUTION_ROADMAP.md#6-let-settlements-grow-and-decline) for the effects on the old import runs. Consider Pallas once a different shortage justifies it.
 

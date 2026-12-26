@@ -8,6 +8,9 @@ public extension GameCatalog {
     }
 
     func illustration(for reference: StoryReference?) -> Data? {
+        if let reference, reference.isPersonal {
+            return lives?.campaign(reference)?.artwork.flatMap { lives?.artwork($0) }
+        }
         guard let reference,
               let pack = contentPacks.first(where: { $0.id == reference.namespace && $0.revision == reference.revision }),
               let id = pack.document.stories.first(where: { $0.id == reference.story })?.artwork ??

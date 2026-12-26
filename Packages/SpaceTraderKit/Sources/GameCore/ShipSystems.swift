@@ -134,6 +134,6 @@ public extension GameCatalog {
 
 extension GameState {
     public func systemPrice(_ part: ShipSystem) -> Int {
-        captain?.license.origin == .dockworker ? part.spec.price * 4 / 5 : part.spec.price
+        captain?.holds(.partsRate) == true ? part.spec.price * 4 / 5 : part.spec.price
     }
 }

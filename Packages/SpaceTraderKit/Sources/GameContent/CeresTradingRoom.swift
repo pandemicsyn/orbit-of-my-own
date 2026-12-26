@@ -582,6 +582,11 @@ public enum GameContent {
             guard !markets.isEmpty else { preconditionFailure("Missing market modules") }
             catalog = try catalog.addingEconomies(markets.map { try Data(contentsOf: $0) })
             try catalog.validateStarts()
+            // Personal correspondence belongs to licensed careers. It is
+            // validated against the finished catalog and never pinned.
+            if registration, let lives = Bundle.module.url(forResource: "CaptainLives", withExtension: "json") {
+                catalog = try catalog.installingLives(Data(contentsOf: lives))
+            }
         } catch { preconditionFailure("Invalid shipping network: \(error)") }
 
         let markets = [

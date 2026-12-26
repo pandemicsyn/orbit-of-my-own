@@ -1909,6 +1909,39 @@ extension SpaceTraderTests {
 }
 
 extension SpaceTraderTests {
+    /// The license office signs one of three lives. An earlier origin is
+    /// refused there without a save, and still signs through `.signLicense`.
+    @Test @MainActor
+    func licenseOfficeSignsOnlyTheThreeLives() throws {
+        let scenario = GameContent.newCareer
+        let registry = try #require(scenario.catalog.registry)
+        for origin in [CaptainOrigin.courier, .dockworker, .corporate] {
+            let repo = MemoryRepository(loadResult: .missing)
+            let store = GameStore(scenario: scenario, repository: repo, clock: FixedClock(now: 100), uptime: { 1 })
+            var draft = registry.draft()
+            draft.origin = origin
+            #expect(!store.signNewCareer(draft).wasAccepted)
+            #expect(store.needsLicense && store.state == scenario.initialState)
+            #expect(repo.savedEnvelope == nil)
+            #expect(store.send(.signLicense(draft)).wasAccepted, "Programmatic clients keep every origin")
+            #expect(store.state.captain?.license.origin == origin)
+        }
+        for origin in CaptainOrigin.newCareers {
+            let repo = MemoryRepository(loadResult: .missing)
+            let store = GameStore(scenario: scenario, repository: repo, clock: FixedClock(now: 100), uptime: { 1 })
+            var draft = registry.draft()
+            draft.origin = origin
+            draft.home = registry.ceres
+            #expect(store.signNewCareer(draft).wasAccepted)
+            let license = try #require(store.state.captain?.license)
+            #expect(license.origin == origin)
+            #expect(license.home == (origin == .offWatch ? registry.earth : registry.ceres))
+            #expect(store.state.player.credits == scenario.initialState.player.credits + origin.workingCapital)
+            #expect(store.state.firstDispatch(in: store.catalog)?.lane.id == scenario.catalog.starts[origin]?.dispatch)
+            #expect(repo.savedEnvelope != nil)
+        }
+    }
+
     @Test @MainActor
     func onlyTheSignedLicenseStartsTimeAndSavesOnce() throws {
         let scenario = GameContent.newCareer

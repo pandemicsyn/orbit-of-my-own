@@ -26,7 +26,7 @@ struct StoryDefinitionTests {
             ],
             commissions: original.commissions + [
                 .init(dispatch, sender: "Dispatch", unlockedBy: introduction, lanes: [lane]),
-            ])
+            ], builders: original.builders)
     }
 
     @Test func fifthCustomerUsesOnlyCatalogDataAndSettlesOnce() throws {
