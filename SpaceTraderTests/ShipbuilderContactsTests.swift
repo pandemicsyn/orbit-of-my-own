@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import GameContent
 import GameCore
+import GamePersistence
 import SwiftUI
 import Testing
 @testable import SpaceTrader
@@ -10,11 +11,16 @@ private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
 private let venus = StationID(rawValue: "station.venus-aerostat-exchange")
 
+private struct YardClock: UnixWallClock {
+    func nowUnixSeconds() -> Int64 { 0 }
+}
+
 @MainActor
-private final class YardProbe {
+fileprivate final class YardProbe {
     var closed = 0
     var plans: [StationID?] = []
     var reviews: [String] = []
+    var shows: [DockTab] = []
 }
 
 /// The log's Shipbuilders desk reads standing from the core and hands off
@@ -30,11 +36,15 @@ struct ShipbuilderContactsTests {
         let ship = try #require(store.state.player.activeShip)
         let vessel = try #require(store.state.player.boardedShip)
         let here = try #require(store.state.player.currentStation)
-        if vessel.fuelCapacity > vessel.fuel {
-            try #require(store.send(.refuel(units: vessel.fuelCapacity - vessel.fuel, station: here, ship: ship)).wasAccepted)
-        }
+        // Top up as far as the wallet allows.
+        let price = max(1, store.catalog.stations[here]?.services.propellantUnitPrice ?? 1)
+        let units = min(vessel.fuelCapacity - vessel.fuel, store.state.player.credits / price)
+        if units > 0 { try #require(store.send(.refuel(units: units, station: here, ship: ship)).wasAccepted) }
         try #require(store.send(.depart(destination: port, burnProfile: .economy, ship: ship)).wasAccepted)
     }
+
+    func flyForTest(_ store: GameStore, to port: StationID) throws { try fly(store, to: port) }
+    fileprivate func dockForTest(_ store: GameStore, probe: YardProbe) throws -> Dock { try dock(store, probe: probe) }
 
     private func fly(_ store: GameStore, to port: StationID) throws {
         try depart(store, to: port)
@@ -51,7 +61,7 @@ struct ShipbuilderContactsTests {
         let station = try #require(store.state.player.currentStation.flatMap { store.catalog.stations[$0] })
         let layout = StationLayout(size: CGSize(width: 1_140, height: 704), sizeClass: .regular, folded: false, largeText: false)
         return Dock(store: store, station: station, ship: try #require(store.state.player.boardedShip),
-                    layout: layout, assistance: nil, show: { _ in }, service: { _ in },
+                    layout: layout, assistance: nil, show: { probe.shows.append($0) }, service: { _ in },
                     reviewJob: { probe.reviews.append($0.id) }, trade: { _ in },
                     plan: { probe.plans.append($0.destination) }, feedback: { _ in })
     }
@@ -183,6 +193,112 @@ struct ShipbuilderContactsTests {
     }
 }
 
+@MainActor @Suite(.serialized)
+struct ShipbuilderStandingDeskTests {
+    private let base = ShipbuilderContactsTests()
+
+    /// Introduced at Venus, then Mars and Ceres post Sol Almeida's samples.
+    /// The desk quotes a plannable one and Review only opens Jobs; one no
+    /// launch window serves is shown as posted and opens Jobs instead.
+    @Test
+    func aPostedSampleReviewsInJobsOrOpensJobsWithoutSigning() throws {
+        let store = try SpaceTraderTests().firstWire(in: GameContent.newCareer)
+        try base.flyForTest(store, to: venus)
+        let catalog = store.catalog
+        let probe = YardProbe()
+        let lane = { (offer: FreightOffer) in catalog.registry?.commission(.pelagicSamples)?.lanes.first { $0.id == offer.lane.id } }
+        var reviewed = false, opened = false
+        // Mars, then Ceres: each posts a sample. One the desk can plan is
+        // reviewed; one no launch window serves opens Jobs instead.
+        for port in [mars, ceres] where !reviewed {
+            try base.flyForTest(store, to: port)
+            let ship = try #require(store.state.player.activeShip)
+            let vessel = try #require(store.state.player.boardedShip)
+            if vessel.fuelCapacity > vessel.fuel {
+                try #require(store.send(.refuel(units: vessel.fuelCapacity - vessel.fuel, station: port, ship: ship)).wasAccepted)
+            }
+            guard let offer = store.state.board.offers.first(where: { $0.commission == .pelagicSamples }),
+                  let route = lane(offer) else { continue }
+            let berth = try base.dockForTest(store, probe: probe)
+            let quoted = berth.desk.jobs(to: [offer.destination]).filter { $0.offer.commission == .pelagicSamples }
+            let access = BuilderLaneAccess.of(route, commission: .pelagicSamples, state: store.state, catalog: catalog,
+                                              dock: berth, quoted: quoted)
+            if store.state.captain?.hasMail == true { try #require(store.send(.readCaptainLog).wasAccepted) }
+            let before = store.state
+            let desk = YardDesk(store: store, dock: berth, probe: probe, size: CGSize(width: 1_140, height: 780))
+            defer { desk.close() }
+            try desk.press("builders.contact.pelagic")
+            #expect(desk.has("builders.lane." + route.id.rawValue))
+            let closed = probe.closed
+            switch access {
+            case .quoted(let ids):
+                #expect(ids == [offer.id])
+                try desk.snapshot("yard-pelagic-quoted")
+                try desk.press("builders.review.\(offer.id)")
+                #expect(probe.reviews == [offer.id], "Review opens these terms in Jobs")
+                reviewed = true
+            case .posted(let ids):
+                #expect(ids == [offer.id], "A posted offer is never called unposted")
+                try desk.snapshot("yard-pelagic-posted")
+                try desk.press("builders.jobs.\(offer.id)")
+                #expect(probe.shows.last == .jobs)
+                opened = true
+            default:
+                Issue.record("Unexpected \(access) for a posted sample at \(port)")
+            }
+            #expect(probe.closed == closed + 1, "The log steps aside")
+            #expect(store.state == before, "The desk signs and buys nothing")
+        }
+        #expect(reviewed || opened)
+        #expect(store.state.builderStanding(for: .pelagic, in: catalog)?.headline == "2 loads → Known")
+        // The rung cards say what each rung opens, not what it costs.
+        let desk = YardDesk(store: store, dock: try base.dockForTest(store, probe: probe), probe: probe,
+                            size: CGSize(width: 2_560, height: 1_440))
+        defer { desk.close() }
+        try desk.press("builders.contact.pelagic")
+        try desk.snapshot("yard-pelagic-2560")
+        let ladder = try #require(desk.label("builders.ladder"))
+        #expect(ladder.contains("Opens Ceres parts counter · Pelagic loop cells (3 loads)"), "\(ladder)")
+        #expect(ladder.contains("Opens Mars parts counter"))
+    }
+
+    /// Before any standing the refit lists exactly the public dealers.
+    @Test
+    func anUnmetCaptainHasNoEarnedOrSuspendedCounters() throws {
+        let store = try SpaceTraderTests().firstWire(in: GameContent.newCareer)
+        let state = store.state, catalog = store.catalog
+        for hull in catalog.hulls.values {
+            for part in hull.systems {
+                let counters = PartCounters(part, for: hull, state: state, catalog: catalog)
+                #expect(counters.sold == catalog.suppliers(of: part, for: hull, on: state.currentTime))
+                #expect(counters.earned.isEmpty && counters.suspended.isEmpty)
+            }
+        }
+    }
+
+    @Test(arguments: [CaptainOrigin.dockworker, .corporate, .courier])
+    func ratesNameTheirSourceAndShowInTheQuote(_ origin: CaptainOrigin) throws {
+        let store = GameStore(scenario: GameContent.newCareer, repository: nil, clock: YardClock(),
+                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        var license = try #require(store.catalog.registry?.draft())
+        license.origin = origin
+        try #require(store.send(.signLicense(license)).wasAccepted)
+        let state = store.state, catalog = store.catalog
+        let record = try #require(state.captain)
+        let meridian = try #require(catalog.hulls.values.first { $0.builder == .meridian && $0.availability(at: state.currentTime).orderable })
+        let part = try #require(ShipSystem.allCases.first)
+        #expect(record.holds(.partsRate) == (origin == .dockworker))
+        #expect((state.systemPrice(part) < part.spec.price) == (origin == .dockworker))
+        #expect((state.purchasePrice(for: meridian) < meridian.price) == (origin == .corporate))
+        if origin == .dockworker {
+            #expect(CareerRateSource.of(.partsRate, captain: record, state: state, catalog: catalog) == "your license")
+        }
+        if origin == .corporate {
+            #expect(CareerRateSource.of(.hullRate, captain: record, state: state, catalog: catalog) == "your license")
+        }
+    }
+}
+
 /// The captain's log on its Shipbuilders desk, with this panel installed
 /// exactly as the game installs it, read as an assistive client reads it.
 @MainActor
@@ -258,6 +374,19 @@ private struct YardDesk {
     }
 
     func has(_ id: String) -> Bool { identifiers().contains(id) }
+
+    /// Everything an assistive client reads for the element and inside it.
+    func label(_ id: String) -> String? {
+        func words(_ node: NSObject) -> [String] {
+            let own = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].map { Self.read(node, $0) }
+                .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.filter { !$0.isEmpty }
+            let inner = ((Self.read(node, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }.flatMap(words)
+            return own + inner
+        }
+        return withAccessibility {
+            nodes().first { Self.read($0, "accessibilityIdentifier") as? String == id }.map { words($0).joined(separator: " ") }
+        }
+    }
 
     func press(_ id: String) throws {
         let target = try #require(withAccessibility {

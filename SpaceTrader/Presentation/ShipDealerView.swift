@@ -438,8 +438,8 @@ private struct DealerSheet: View {
     @ViewBuilder private var dealerRate: some View {
         let rate = harbor.state.purchasePrice(for: model)
         if !retired, rate < model.price, let captain = harbor.state.captain {
-            let source = captain.license.origin == BuilderPrivilege.hullRate.origin ? "Your license" : "\(model.builder.rawValue) standing"
-            AccountLine("Dealer rate · \(source)", "−\((model.price - rate).credits) off \(model.price.credits)", color: PortPalette.good)
+            let source = CareerRateSource.of(.hullRate, captain: captain, state: harbor.state, catalog: catalog)
+            AccountLine("Dealer rate · from \(source)", "−\((model.price - rate).credits) off \(model.price.credits)", color: PortPalette.good)
                 .help("New \(model.builder.rawValue) hulls are quoted at your dealer rate. Used ships keep their asking price.")
                 .accessibilityIdentifier("dealer.rate")
         }

@@ -293,13 +293,8 @@ struct ShipRefit: View {
     /// any counter earned through standing, read from the same supplier
     /// list the workshop checks before it fits anything.
     @ViewBuilder private func counters(for part: ShipSystem) -> some View {
-        let sold = state.systemSuppliers(of: part, for: hull, catalog: catalog)
-        let earned = Set(state.privilegedYards(for: part, catalog: catalog))
-            .subtracting(catalog.suppliers(of: part, for: hull, on: state.currentTime))
-        let suspended = hull.systems.contains(part)
-            ? (state.builderStanding(for: part.spec.builder, in: catalog)?.yards ?? [])
-                .filter { !$0.parts.contains(part) && !sold.contains($0.station) }.map(\.station)
-            : []
+        let counters = PartCounters(part, for: hull, state: state, catalog: catalog)
+        let sold = counters.sold, earned = counters.earned, suspended = counters.suspended
         let local = sold.contains(port) || harbor.player.storedSystem(part, at: port) > 0 || ship.system == part
         if earned.contains(port), ship.system != part {
             Label("Your \(part.spec.builder.rawValue) counter · earned through standing", systemImage: "wrench.and.screwdriver.fill")
@@ -324,9 +319,7 @@ struct ShipRefit: View {
     @ViewBuilder private var shopRate: some View {
         if let captain = state.captain, captain.holds(.partsRate) {
             let percent = BuilderPrivilege.partsRate.percent
-            let source = captain.license.origin == BuilderPrivilege.partsRate.origin ? "your license"
-                : state.builderStandings(in: catalog).first { $0.privileges.contains(.partsRate) }
-                    .map { "\($0.builder.short) standing" } ?? "your standing"
+            let source = CareerRateSource.of(.partsRate, captain: captain, state: state, catalog: catalog)
             Label("Shop rate · \(percent)% off new parts, from \(source). Prices shown include it.", systemImage: "plus.diamond.fill")
                 .font(.caption.weight(.semibold)).foregroundStyle(PortPalette.good)
                 .fixedSize(horizontal: false, vertical: true)

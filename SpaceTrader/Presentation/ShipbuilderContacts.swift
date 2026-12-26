@@ -39,8 +39,8 @@ extension BuilderStanding {
 
     /// Everything a captain asks before reading the detail, for VoiceOver.
     var spoken: String {
-        let standing = rung == nil ? "not yet introduced" : title
-        return "\(contact.name), \(contact.role), \(builder.rawValue). \(standing). \(headline). \(completedWork) loads delivered."
+        let standing = rung == nil ? "Not yet introduced" : "\(title). \(headline)"
+        return "\(contact.name), \(contact.role), \(builder.rawValue). \(standing). \(StandingTerms.loads(completedWork)) delivered."
     }
 }
 
@@ -65,6 +65,10 @@ enum BuilderLaneAccess: Equatable {
     case underWay(StationID)
     /// Quoted on this board. Review in Jobs.
     case quoted([String])
+    /// Posted on this board, but the freight desk can't plan it for this
+    /// ship now: no launch window meets the deadline, or fuel, cash or
+    /// stock rule it out.
+    case posted([String])
     /// At the pickup with a ship, but no offer is posted now.
     case unposted
     /// Docked elsewhere with a ship that can carry it.
@@ -87,7 +91,11 @@ enum BuilderLaneAccess: Equatable {
         }
         if dock.port == lane.origin {
             let ids = quoted.filter { $0.offer.commission == commission && $0.offer.lane.id == lane.id }.map(\.id)
-            return ids.isEmpty ? .unposted : .quoted(ids)
+            if !ids.isEmpty { return .quoted(ids) }
+            let posted = state.board.offers.filter {
+                $0.commission == commission && $0.lane.id == lane.id && $0.origin == dock.port && $0.isOpen(at: state.currentTime)
+            }.map(\.id)
+            return posted.isEmpty ? .unposted : .posted(posted)
         }
         return .plot(lane.origin)
     }
@@ -107,6 +115,37 @@ enum BuilderLaneAccess: Equatable {
             return "On foot at \(catalog.portName(port)). Board a ship to review or plot."
         }
         return "Board a ship to review or plot."
+    }
+}
+
+/// Where a part is sold to this captain, from the same supplier list the
+/// workshop checks: the builder's dealers, counters earned through
+/// standing, and earned counters the builder's network has suspended.
+struct PartCounters: Equatable {
+    let sold: Set<StationID>
+    /// Sold only because the captain earned the counter.
+    let earned: Set<StationID>
+    /// Earned counters for this part that sell nothing today.
+    let suspended: [StationID]
+
+    init(_ part: ShipSystem, for hull: ShipHullDefinition, state: GameState, catalog: GameCatalog) {
+        let sold = state.systemSuppliers(of: part, for: hull, catalog: catalog)
+        self.sold = sold
+        earned = sold.subtracting(catalog.suppliers(of: part, for: hull, on: state.currentTime))
+        suspended = hull.systems.contains(part)
+            ? (state.builderStanding(for: part.spec.builder, in: catalog)?.yards ?? [])
+                .filter { !$0.parts.contains(part) && !sold.contains($0.station) }.map(\.station)
+            : []
+    }
+}
+
+/// Who a career rate came from: the license carries it from the first
+/// day; otherwise the builder whose standing granted it.
+enum CareerRateSource {
+    static func of(_ privilege: BuilderPrivilege, captain: CaptainRecord, state: GameState, catalog: GameCatalog) -> String {
+        if captain.license.origin == privilege.origin { return "your license" }
+        return state.builderStandings(in: catalog).first { $0.privileges.contains(privilege) }
+            .map { "\($0.builder.rawValue) standing" } ?? "your standing"
     }
 }
 
@@ -132,7 +171,9 @@ struct ShipbuilderContacts: View {
         GeometryReader { proxy in
             let compact = proxy.size.width < 640
             let selected = standings.first { $0.id == (chosen ?? lead(standings)) } ?? standings.first
-            Group {
+            ZStack(alignment: .bottomTrailing) {
+                shortcuts(standings)
+                Group {
                 if standings.isEmpty {
                     WorkPane {
                         Text("No shipbuilders keep accounts with this license.")
@@ -142,7 +183,7 @@ struct ShipbuilderContacts: View {
                     if pushed, let selected {
                         VStack(spacing: 0) {
                             HStack {
-                                BackKey(destination: "shipbuilders", handlesEscape: false) { pushed = false }
+                                BackKey(destination: "Shipbuilders", handlesEscape: false) { pushed = false }
                                     .accessibilityIdentifier("builders.back")
                                 Spacer()
                             }
@@ -173,12 +214,14 @@ struct ShipbuilderContacts: View {
                         .id(selected.id)
                     }
                 }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
         .selectionSound(chosen)
+        // One container, so the log's own identifier lands here and never
+        // replaces the identifiers inside.
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("builders.panel")
     }
 
     /// Open on the maker whose work loads here, then anyone with work
@@ -191,10 +234,24 @@ struct ShipbuilderContacts: View {
             ?? standings.first)?.id
     }
 
+    /// ⌥1–⌥9 pick a maker from any layout, including a pushed detail.
+    private func shortcuts(_ standings: [BuilderStanding]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(standings.prefix(9).enumerated()), id: \.element.id) { index, standing in
+                Button(standing.contact.name) { chosen = standing.id }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .option)
+            }
+        }
+        .frame(width: 0, height: 0).clipped().opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityHidden(true)
+    }
+
     private func strip(_ standings: [BuilderStanding], selected: String, width: CGFloat) -> some View {
         HStack(spacing: 8) {
             ForEach(Array(standings.enumerated()), id: \.element.id) { index, standing in
-                key(standing, index: index, selected: standing.id == selected, wide: width >= 980) {
+                key(standing, index: index, selected: standing.id == selected, wide: width >= 900) {
                     chosen = standing.id
                 }
             }
@@ -214,11 +271,10 @@ struct ShipbuilderContacts: View {
             BuilderContactKey(standing: standing, selected: selected, wide: wide)
         }
         .buttonStyle(.console)
-        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .option)
         .accessibilityLabel(standing.spoken)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("builders.contact." + standing.contact.key)
-        .consoleHelp("\(standing.contact.name) · \(standing.builder.rawValue). \(standing.headline). · ⌥\(index + 1)")
+        .consoleHelp("\(standing.contact.name) · \(standing.builder.rawValue). \(standing.headline)." + (index < 9 ? " · ⌥\(index + 1)" : ""))
     }
 
     private func detail(_ standing: BuilderStanding, compact: Bool) -> some View {
@@ -513,7 +569,15 @@ private struct NextBenefit: View {
         VStack(alignment: .leading, spacing: 10) {
             if let next = standing.next {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    if let left = next.remaining {
+                    if next.remaining == 0 {
+                        Image(systemName: "envelope.badge").font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(standing.builder.livery)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(next.title) · letter due").font(.system(size: 18, weight: .bold))
+                            Text("The allocation is delivered. \(standing.contact.name)’s next letter opens this rung.")
+                                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        }
+                    } else if let left = next.remaining {
                         Text("\(left)").font(.system(size: 40, weight: .heavy, design: .monospaced))
                             .foregroundStyle(standing.builder.livery)
                         VStack(alignment: .leading, spacing: 1) {
@@ -537,7 +601,7 @@ private struct NextBenefit: View {
                     Text("\(meter.done) of \(meter.of) delivered")
                         .font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
                 }
-                if !next.ports.isEmpty {
+                if !next.ports.isEmpty, next.remaining != 0 {
                     PortRow(label: next.remaining == nil ? "Go to" : "Loads at", ports: next.ports, catalog: catalog)
                 }
                 UnlockChips(yards: next.yards, privilege: next.privilege, adds: next.addsPrivilege,
@@ -658,14 +722,16 @@ private struct RungCard: View {
         .accessibilityLabel("\(rung.title), \(held ? "earned" : upcoming ? "next" : "later"). \(gains)")
     }
 
+    /// What reaching this rung opens. The price of the rung is the
+    /// previous rung's allocation, shown on the hero card.
     private var gains: String {
         var parts: [String] = []
-        if let work = catalog.registry?.commission(rung.commission) {
-            parts.append("\(work.lanes.first?.name ?? "Private work") · \(StandingTerms.loads(work.limit))")
-        }
-        parts += rung.yards.map { catalog.portName($0) + " counter" }
+        parts += rung.yards.map { catalog.portName($0) + " parts counter" }
         if let privilege = rung.privilege { parts.append(StandingTerms.chip(privilege)) }
-        return parts.joined(separator: " · ")
+        if let work = catalog.registry?.commission(rung.commission) {
+            parts.append("\(work.lanes.first?.name ?? "private work") (\(StandingTerms.loads(work.limit)))")
+        }
+        return "Opens " + parts.joined(separator: " · ")
     }
 }
 
@@ -678,7 +744,7 @@ private struct BuilderHulls: View {
 
     var body: some View {
         let owned = Set(state.player.ownedShips.values.map(\.hull))
-        let hulls = catalog.hulls.values.filter { $0.builder == builder && !$0.isSuccessor }
+        let hulls = catalog.hulls.values.filter { $0.builder == builder && $0.availability(at: state.currentTime) != .announced }
             .sorted { (owned.contains($0.id) ? 0 : 1, $0.price, $0.id.rawValue) < (owned.contains($1.id) ? 0 : 1, $1.price, $1.id.rawValue) }
             .prefix(compact ? 3 : 4)
         VStack(alignment: compact ? .leading : .trailing, spacing: 4) {
@@ -758,6 +824,8 @@ private struct BuilderLaneRow: View {
                 .font(.callout.bold()).foregroundStyle(PortPalette.good)
         case .quoted(let ids):
             ForEach(quoted.filter { ids.contains($0.id) }) { job in quote(job) }
+        case .posted(let ids):
+            ForEach(state.board.offers.filter { ids.contains($0.id) }) { offer in posted(offer) }
         case .unposted:
             Label("Loads here · not posted now. Offers depend on stock and a reachable deadline.", systemImage: "clock")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -794,7 +862,7 @@ private struct BuilderLaneRow: View {
     private func quote(_ job: JobPreview) -> some View {
         let offer = job.offer
         let left = offer.acceptUntil.elapsedSeconds - state.currentTime.elapsedSeconds
-        let urgent = left < 2 * 86_400
+        let urgent = left < 7 * 86_400
         let flow = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
         return flow {
             VStack(alignment: .leading, spacing: 3) {
@@ -831,6 +899,35 @@ private struct BuilderLaneRow: View {
                 .buttonStyle(StationKeyStyle(primary: job.loadingIssue == nil, expand: false))
                 .accessibilityIdentifier("builders.review.\(offer.id)")
                 .consoleHelp("Open these terms in Jobs. Nothing is signed until you sign there.")
+            }
+        }
+    }
+
+    /// Posted, but no plan works for this ship yet. Jobs shows the detail.
+    private func posted(_ offer: FreightOffer) -> some View {
+        let flow = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+        return flow {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Posted · sign by \(GameTimeText.stamp(offer.acceptUntil)) · due \(GameTimeText.day(offer.dueAt))",
+                      systemImage: "timer")
+                    .foregroundStyle(PortPalette.ink)
+                Label("No flight, fuel or cash plan for \(dock?.ship.displayName ?? "this ship") meets its deadline yet. Jobs shows why.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            if !compact { Spacer(minLength: 4) }
+            if let dock {
+                Button {
+                    close()
+                    dock.show(.jobs)
+                } label: {
+                    Label("Open Jobs", systemImage: "list.bullet.rectangle")
+                }
+                .buttonStyle(StationKeyStyle(expand: false))
+                .accessibilityIdentifier("builders.jobs.\(offer.id)")
+                .consoleHelp("Open the Jobs board here. Nothing is signed until you sign there.")
             }
         }
     }
