@@ -152,14 +152,27 @@ public struct CareerRegister: Equatable, Sendable {
     }
 }
 
-public extension ShipHullDefinition {
-    /// A model from the original factory lists, not a pack design or a
-    /// later production series.
-    var isBaseModel: Bool { introduction == nil && !isSuccessor }
+/// The factory lineup the register opened with in beta 26. This edition
+/// never changes: a later factory hull, pack design or production series
+/// counts toward the full register, its builder's line, every band and
+/// every yard, but not toward the founding register. An earned founding
+/// entry therefore stays valid in every later catalog.
+public enum FoundingEdition {
+    public static let models: Set<ShipHullID> = Set([
+        "hull.pipit", "hull.cicada", "hull.petrel", "hull.mule", "hull.swift", "hull.tern", "hull.manta",
+        "hull.skiff", "hull.caravel", "hull.yoke", "hull.gantry", "hull.sounding", "hull.massif",
+        "hull.narwhal", "hull.leviathan",
+    ].map(ShipHullID.init(rawValue:)))
 }
 
+public extension ShipHullDefinition {
+    /// One of the founding edition's models.
+    var isFoundingModel: Bool { FoundingEdition.models.contains(id) }
+}
+
+/// File-scoped so it cannot collide with another tier ordering.
 private extension ShipTier {
-    var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+    var registerBandOrder: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 }
 
 public extension GameState {
@@ -280,8 +293,8 @@ extension GameState {
         var entries: [CareerDistinction] = []
 
         let start = startingTier(in: catalog)
-        let larger = service.filter { $0.tier.rank > start.rank }
-        let stepped = owned.contains { $0.tier.rank > start.rank }
+        let larger = service.filter { $0.tier.registerBandOrder > start.registerBandOrder }
+        let stepped = owned.contains { $0.tier.registerBandOrder > start.registerBandOrder }
         if !larger.isEmpty || kept(.firstTradeUp) {
             entries.append(entry(.firstTradeUp, .progression, "First trade up",
                                  "Register a model above the \(start.rawValue) band you started in.",
@@ -317,13 +330,15 @@ extension GameState {
                              unit: "builder", count: builders.filter(yards.contains).count, goal: builders.count,
                              advancing: missing.filter { !yards.contains($0.builder) }))
 
-        let base = service.filter(\.isBaseModel)
-        entries.append(entry(.baseRegister, .collection, "Founding register",
-                             "Register every model from the original factory lists.",
-                             unit: "model", count: base.filter { registered.contains($0.id) }.count, goal: base.count,
-                             advancing: base.filter { !registered.contains($0.id) }))
+        let base = service.filter(\.isFoundingModel)
+        if !base.isEmpty || kept(.baseRegister) {
+            entries.append(entry(.baseRegister, .collection, "Founding register",
+                                 "Register every model of the founding factory lineup.",
+                                 unit: "model", count: base.filter { registered.contains($0.id) }.count, goal: base.count,
+                                 advancing: base.filter { !registered.contains($0.id) }))
+        }
 
-        // Shown once packs or new series add models beyond the founding lists.
+        // Shown once new factory hulls, packs or new series join the founding lineup.
         if service.count > base.count || kept(.fullRegister) {
             entries.append(entry(.fullRegister, .collection, "Full register",
                                  "Register every model in service, including new series and chartered designs.",
@@ -367,15 +382,19 @@ extension GameState {
               carried.allSatisfy({ dated[$0] == nil }) else { return false }
         let models = book.collected.compactMap { catalog.hulls[$0] }
         let start = startingTier(in: catalog)
-        let base = Set(catalog.hulls.values.filter(\.isBaseModel).map(\.id))
+        // Founding models are never announced, so each one still in the
+        // catalog is in service and both registers need it. A catalog
+        // without any can still award the full register, not the founding one.
+        let base = FoundingEdition.models.filter { catalog.hulls[$0] != nil }
         return (Array(dated.keys) + carried).allSatisfy { raw in
             let key = CareerDistinctionKey(rawValue: raw)
             if let builder = key.builder { return models.filter { $0.builder == builder }.count > 1 }
             switch key {
-            case .firstTradeUp: return models.contains { $0.tier.rank > start.rank }
+            case .firstTradeUp: return models.contains { $0.tier.registerBandOrder > start.registerBandOrder }
             case .everyBand: return Set(models.map(\.tier)).count > 1
             case .everyYard: return Set(models.map(\.builder)).count > 1
-            case .baseRegister, .fullRegister: return base.isSubset(of: book.collected)
+            case .baseRegister: return !base.isEmpty && base.isSubset(of: book.collected)
+            case .fullRegister: return !models.isEmpty && base.isSubset(of: book.collected)
             default: return false
             }
         }
