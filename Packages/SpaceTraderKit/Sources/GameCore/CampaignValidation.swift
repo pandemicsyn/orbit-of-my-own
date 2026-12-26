@@ -7,6 +7,10 @@ extension OrbitDocument {
             throw ContentError("campaigns", "Use at most four campaigns and sixteen steps per pack.")
         }
         var earlier = [String: Set<String>]()
+        // Campaigns that depend on the captain's private career, directly or
+        // through an ending, in this draft or any installed revision of the
+        // pack. Bundled stories are exempt.
+        let personal = catalog.privateCampaigns(in: namespace, adding: arcs, before: revision)
         for (i, arc) in arcs.enumerated() {
             let root = "campaigns[\(i)]"
             try Self.identifier(arc.id, field: root + ".id")
@@ -28,6 +32,10 @@ extension OrbitDocument {
                 if let previous = gate.ending, earlier[previous.campaign]?.contains(previous.result) != true {
                     throw ContentError(root + ".when.ending", "Use an ending of an earlier campaign in this pack.")
                 }
+                try gate.checkCareer(in: catalog, field: root + ".when")
+            }
+            if personal.contains(arc.id), !namespace.hasPrefix("orbit."), arc.changesIndustry {
+                throw ContentError(root + ".when", "A campaign that depends on private career progress, here or in an earlier revision, cannot change an industrial site. Remove industry from its steps and outcomes.")
             }
             guard (1...8).contains(arc.contacts.count), Set(arc.contacts.map(\.id)).count == arc.contacts.count else {
                 throw ContentError(root + ".contacts", "Supply 1–8 distinct contacts.")
@@ -87,6 +95,43 @@ extension OrbitDocument {
     }
 }
 
+private extension Campaign.Trigger {
+    /// Check only the catalog. A captain's record is never consulted here,
+    /// so validation cannot reveal whether this career qualifies.
+    func checkCareer(in catalog: GameCatalog, field: String) throws {
+        if let count = paidTrips, !(1...10_000).contains(count) {
+            throw ContentError(field + ".paidTrips", "Choose 1–10000 paid trips.")
+        }
+        if let hull = collected, catalog.hulls[ShipHullID(rawValue: hull)] == nil {
+            throw ContentError(field + ".collected", "Unknown or pack-supplied ship model. Use a hull the game supplies from get_universe.")
+        }
+        if let terms = commission {
+            guard let job = catalog.registry?.commission(CaptainCommission(rawValue: terms.id)) else {
+                throw ContentError(field + ".commission.id", "Unknown private commission.")
+            }
+            if let count = terms.deliveries, !(1...job.limit).contains(count) {
+                throw ContentError(field + ".commission.deliveries", "Choose 1–\(job.limit) deliveries for this customer.")
+            }
+            if let origin, let registry = catalog.registry,
+               let allowed = registry.origins(for: .received(job.unlockedBy)), !allowed.contains(origin) {
+                throw ContentError(field + ".origin", "Only \(allowed.map(\.rawValue).sorted().joined(separator: " or ")) captains can work for this customer.")
+            }
+        }
+        if let life = personal {
+            // Local arc IDs only. The bundled edition is the single source.
+            guard let owner = CaptainLives.origins[life.story], let story = catalog.personalCampaign(life.story) else {
+                throw ContentError(field + ".personal.story", "Use family, watch or belt in a build that includes them.")
+            }
+            guard story.endings.contains(life.result) else {
+                throw ContentError(field + ".personal.result", "Use a named ending of that personal story.")
+            }
+            if let origin, origin != owner {
+                throw ContentError(field + ".origin", "Only \(owner.rawValue) captains receive the \(life.story) story.")
+            }
+        }
+    }
+}
+
 private extension IndustryChange {
     func check(in catalog: GameCatalog, field: String) throws {
         guard catalog.industries.contains(where: { $0.id == site }) else { throw ContentError(field + ".site", "Unknown facility.") }
@@ -118,6 +163,30 @@ private extension Campaign.Job {
         guard FreightOffer(lane: lane, time: .zero) != nil,
               !catalog.standingLanes.contains(where: { $0.id == lane.id }) else {
             throw ContentError(field, "Check the freight terms and identifier.")
+        }
+    }
+}
+
+private extension MerchantRegistry {
+    /// The only origins that could ever meet a condition, or nil when any
+    /// origin might. Catalog facts alone, so it reveals nothing of a career.
+    func origins(for condition: StoryCondition, seen: Set<CaptainMoment> = []) -> Set<CaptainOrigin>? {
+        switch condition {
+        case .origin(let origin): return [origin]
+        case .received(let moment):
+            guard !seen.contains(moment), let milestone = milestone(moment) else { return nil }
+            return origins(for: milestone.condition, seen: seen.union([moment]))
+        case .completed(let id):
+            guard let job = commission(id) else { return nil }
+            return origins(for: .received(job.unlockedBy), seen: seen)
+        case .all(let terms):
+            let limits = terms.compactMap { origins(for: $0, seen: seen) }
+            guard let first = limits.first else { return nil }
+            return limits.dropFirst().reduce(first) { $0.intersection($1) }
+        case .any(let terms):
+            let options = terms.map { origins(for: $0, seen: seen) }
+            return options.contains { $0 == nil } ? nil : options.compactMap { $0 }.reduce(into: []) { $0.formUnion($1) }
+        case .visited, .deliveries, .delivered, .repaired: return nil
         }
     }
 }

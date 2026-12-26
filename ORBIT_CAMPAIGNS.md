@@ -53,6 +53,28 @@ The Wire needs to be open. Every supplied condition in the optional `when` objec
 | `deliveredLane` | A standing freight ID from the catalog, matched against the captain’s permanent work record. |
 | `award` | A known supplier `program` and a `reason` of `qualified`, `declined` or `expired`. |
 | `ending` | An earlier `campaign` in the same pack and one of its named endings as `result`, for example `{"campaign":"pump","result":"sold"}`. |
+| `paidTrips` | At least 1–10,000 lifetime paid trips. Jobs, public cabin flights, first spot sales of an arrival and Belt shifts each count once per trip. |
+| `collected` | A hull ID from `get_universe` for a model the game supplies. Pack-launched series and designs are not accepted yet. The captain has registered that model, including one since traded in. |
+| `commission` | A private customer `id` from `get_universe` `commissions`. Without `deliveries`, the customer has offered the work. With `deliveries` from 1 to that commission's `limit`, at least that many runs are complete. |
+| `personal` | A built-in personal `story` (`family`, `watch` or `belt`) and one of its named endings as `result`. Read the endings from `get_universe` `personalStories`. |
+
+### Follow a captain's own history
+
+The last four conditions read the captain's private career. The game checks them locally when that fact changes, such as after an arrival, a purchase, a postcard, a Belt shift, a decision or a missed deadline. Each fact only grows, so a campaign introduced once stays valid after a save, a trade-in or a long absence. Validation and rehearsal use the catalog alone. They never report whether this captain qualifies, owns a model, has heard from a customer or reached an ending.
+
+A campaign that uses `paidTrips`, `collected`, `commission` or `personal` cannot change an industrial site. The same rule applies to any later campaign that depends on its `ending`. Once any installed revision gates a campaign privately, it stays private: later revisions get no industry and the same sealed rehearsals, even with a public gate. A later revision can make a public campaign private if it also removes the campaign's industry. A run that has already started keeps its original revision. Otherwise public industry would reveal when a private condition held. Use letters and private jobs instead. Earlier conditions keep their existing powers, and existing packs are unaffected.
+
+```json
+{
+  "when": {
+    "collected": "hull.mule",
+    "commission": { "id": "vale", "deliveries": 1 },
+    "paidTrips": 30
+  }
+}
+```
+
+[A Familiar Hull](.agents/skills/orbit-game-master/references/familiar-hull.json) writes to a captain who flew for Imani Vale and later bought a Mule. A sequel follows one of its endings a year later. Follow a personal story the same way, for example `{"personal":{"story":"watch","result":"station-kept"},"collected":"hull.petrel"}` writes to a former Navy captain whose old watchmate kept the station, once they own a Petrel. Use an ending listed in `personalStories`. Each story reaches only its own origin, so an `origin` that conflicts with it, such as `beltRat` with `watch`, is rejected. The same applies to a commission that only one origin can earn, such as `family`. A build without that story rejects the reference. The captain sees each condition in **Review pack** before installing, along with a note that the private checks run on the Mac.
 
 The first qualifying instant pins the edition, even with a delayed first message. Use a stable namespace and campaign ID to prevent replays. A newer revision can add another campaign gated by an earlier ending. Leave the original ID and referenced ending in the updated definitions. A disabled pack skips future introductions. Started campaigns finish on their pinned revision.
 
@@ -93,7 +115,7 @@ Later legs keep their dates. If a delay makes one impossible, the captain gets a
 ## Reproduce the checks
 
 ```sh
-swift test --package-path Packages/SpaceTraderKit --filter 'CampaignTests|RouteResponseTests'
+swift test --package-path Packages/SpaceTraderKit --filter 'CampaignTests|CareerConditionTests|RouteResponseTests'
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --family-business
 ```
 

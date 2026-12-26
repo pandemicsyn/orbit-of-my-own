@@ -92,6 +92,23 @@ extension GameState {
             if let prior = rule.ending, !campaigns.contains(where: {
                 $0.source.namespace == namespace && $0.source.story == prior.campaign && $0.ending(in: catalog) == prior.result
             }) { return false }
+            // Every fact below only grows: lifetime counters, the model book,
+            // the captain's log, completed work and settled endings.
+            if let count = rule.paidTrips, ledger.paidTrips < count { return false }
+            if let hull = rule.collected {
+                guard captain != nil, collectedModels(in: catalog).contains(.init(rawValue: hull)) else { return false }
+            }
+            if let terms = rule.commission {
+                guard let captain, let job = catalog.registry?.commission(.init(rawValue: terms.id)) else { return false }
+                if let count = terms.deliveries {
+                    guard captain.completed(job.id) >= count else { return false }
+                } else if !captain.received(job.unlockedBy) {
+                    return false
+                }
+            }
+            if let life = rule.personal, !campaigns.contains(where: {
+                CaptainLives.owns($0.source) && $0.source.story == life.story && $0.ending(in: catalog) == life.result
+            }) { return false }
         }
         return true
     }

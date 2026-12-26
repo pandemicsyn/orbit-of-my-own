@@ -294,6 +294,9 @@ extension GameState {
         close(booking, at: ticket.destination, refunded: false)
         if let registry = catalog.registry { captain?.visit(ticket.destination, at: ticket.arrival, registry: registry) }
         try advanceDock(to: time, catalog: catalog)
+        // A first visit can open a private commission. A later dock advance
+        // already rechecked at the arrival instant.
+        if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
         return [.passengerArrived(ticket: ticket.id, destination: ticket.destination, arrivedAt: ticket.arrival)]
     }
 }

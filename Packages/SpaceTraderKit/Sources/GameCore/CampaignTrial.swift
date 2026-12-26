@@ -18,11 +18,25 @@ extension GameState {
     func testCampaign(_ arc: Campaign, source: StoryReference, days: Int, catalog: GameCatalog) throws -> ScenarioReport {
         var rehearsal = self
         var warnings = [String]()
-        if campaigns.contains(where: { $0.id == source.campaignKey }) {
+        let personal = catalog.campaignIsPrivate(source)
+        if personal {
+            // Whether a private gate held must not show in a rehearsal, so
+            // answer from the installed definitions alone and always start fresh.
+            rehearsal = withoutCampaign(source.campaignKey)
+            if catalog.installedEarlier(source) {
+                warnings.append("An installed revision defines this campaign. If it has already begun, installing a revision will not restart it.")
+            }
+        } else if campaigns.contains(where: { $0.id == source.campaignKey }) {
             warnings.append("This campaign has already started. Installing a revision will not restart it.")
             rehearsal.campaignHistory?.removeAll { $0.id == source.campaignKey }
         }
         if arc.when != nil { warnings.append("The rehearsal assumes the stated prerequisites have been met.") }
+        if personal {
+            warnings.append("Private career conditions are never checked against this captain or awarded in the trial.")
+        }
+        // A sealed baseline also omits the run, so the comparison is the same
+        // whether or not this captain ever qualified.
+        let control = personal ? rehearsal : self
         try rehearsal.introduceCampaign(source, catalog: catalog)
         let markets = catalog.industries.filter { arc.affectedSites.contains($0.id) }.flatMap { site in
             [TestMarket(port: site.station, item: site.input), TestMarket(port: site.station, item: site.output)]
@@ -96,7 +110,7 @@ extension GameState {
                     }
                     if outcome.next != nil { queue.append(branch) }
                     if outcome.ending != nil {
-                        economy = try branch.measure(against: self, affected: markets + work, days: days, catalog: catalog)
+                        economy = try branch.measure(against: control, affected: markets + work, days: days, catalog: catalog)
                         if economy?.portsWithoutRescue.isEmpty == false {
                             notes.append("A starter captain could be stranded after this choice.")
                             viable = false
@@ -117,5 +131,53 @@ extension GameState {
                               qualifiedRoute: nil, alternateRoute: nil, standingBudget: capital,
                               qualifiedExample: nil, alternateExample: nil, viable: viable,
                               branches: branches, warnings: warnings)
+    }
+}
+
+extension GameCatalog {
+    /// Campaigns in a namespace that depend on private career progress,
+    /// directly or through an ending, across every installed revision and
+    /// an optional draft. A revision can never make such a campaign public.
+    /// Pass `before` to consider only revisions older than the one being
+    /// checked, so re-validating an installed revision never inherits a
+    /// restriction that a newer one introduced.
+    func privateCampaigns(in namespace: String, adding draft: [Campaign] = [], before revision: Int? = nil) -> Set<String> {
+        let arcs = contentPacks.filter { pin in pin.id == namespace && (revision.map { pin.revision < $0 } ?? true) }
+            .flatMap(\.campaigns) + draft
+        var found = Set(arcs.filter { $0.when?.isPrivate == true }.map(\.id))
+        while true {
+            let next = found.union(arcs.filter { arc in arc.when?.ending.map { found.contains($0.campaign) } == true }.map(\.id))
+            if next == found { return found }
+            found = next
+        }
+    }
+
+    func campaignIsPrivate(_ source: StoryReference) -> Bool {
+        privateCampaigns(in: source.namespace).contains(source.story)
+    }
+
+    /// Whether the review should say a campaign is checked privately.
+    public func isPrivatelyGated(_ arc: Campaign) -> Bool {
+        contentPacks.contains { pin in
+            pin.campaigns.contains(arc) && privateCampaigns(in: pin.id).contains(arc.id)
+        }
+    }
+
+    func installedEarlier(_ source: StoryReference) -> Bool {
+        contentPacks.contains { pin in
+            pin.id == source.namespace && pin.revision != source.revision && pin.campaigns.contains { $0.id == source.story }
+        }
+    }
+}
+
+extension GameState {
+    /// Drop a run and the postings it left on the board, so a sealed
+    /// rehearsal starts from the same history whether or not it began.
+    func withoutCampaign(_ key: String) -> GameState {
+        var copy = self
+        let offers = Set(campaigns.filter { $0.id == key }.flatMap { $0.visits.flatMap(\.offers) }.map(\.id))
+        copy.campaignHistory?.removeAll { $0.id == key }
+        copy.board.offers.removeAll { offers.contains($0.id) }
+        return copy
     }
 }

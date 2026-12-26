@@ -81,6 +81,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 guard next.captain != nil else { throw CommandRejection(.invalidState, "No license on file.") }
                 guard let registry = catalog.registry else { throw CommandRejection(.invalidState, "No registry.") }
                 try next.captain?.post(at: next.currentTime, registry: registry)
+                // The postcard can open a private commission a pack waits for.
+                if !catalog.stories.isEmpty { try next.beginCampaigns(catalog: catalog) }
                 return .postcardSent
             case .buy(let item, let quantity, let station, let ship):
                 let receipt = try next.clear(.buy, item, quantity, at: station, ship: ship, catalog: catalog).receipt
@@ -159,7 +161,10 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             case .board(let ship):
                 return try next.board(ship)
             case .purchase(let terms):
-                return try next.purchase(terms, catalog: catalog)
+                let receipt = try next.purchase(terms, catalog: catalog)
+                // A newly registered model can satisfy `when.collected`.
+                if !catalog.stories.isEmpty { try next.beginCampaigns(catalog: catalog) }
+                return receipt
             case .book(let quote):
                 return try next.book(quote, planner: planner, catalog: catalog)
             case .cancelPassage(let id):
