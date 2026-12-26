@@ -115,7 +115,7 @@ struct CampaignLink: View {
     private func lines(_ title: String, sender: LogPerson, letter: CampaignRun.Visit) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.callout.bold())
-            Text(sender.signature(beside: title)).foregroundStyle(PortPalette.instrumentBlue)
+            Text(sender.signature).foregroundStyle(PortPalette.instrumentBlue)
             Text(status(letter)).foregroundStyle(tone(letter))
         }.font(.caption).multilineTextAlignment(.leading).lineLimit(2)
     }
@@ -389,7 +389,7 @@ struct CampaignThread: View {
             Label(decision.caption + "  ·  " + GameTimeText.stamp(decision.at),
                   systemImage: decision.reason == .delivered ? "checkmark.seal.fill" : "clock")
                 .font(.callout.bold()).foregroundStyle(decision.reason == .delivered ? PortPalette.good : PortPalette.brass)
-            Text((arc.contact(sender)?.name ?? sender) + "  /  " + outcome.message)
+            Text(LogCast.person(sender, in: arc, source: run.source, catalog: catalog).name + "  /  " + outcome.message)
                 .font(.body).lineSpacing(3).textSelection(.enabled)
             if let change = outcome.industry {
                 Text(change.summary(in: catalog)).font(.callout.bold()).foregroundStyle(PortPalette.instrumentBlue)
@@ -458,7 +458,6 @@ private struct CampaignChoices: View {
     private func bid(_ index: Int) -> some View {
         let job = step.jobs[index]
         let competing = visit.offers.count > 1
-        let rival = visit.offers.first { $0.id != visit.offers[index].id }
         return VStack(alignment: .leading, spacing: 8) {
             if competing || job.sender != step.sender {
                 let sender = LogCast.person(job.sender, in: arc, source: run.source, catalog: store.catalog)
@@ -479,12 +478,9 @@ private struct CampaignChoices: View {
                 Text("On delivery  ·  " + change.summary(in: store.catalog))
                     .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
             }
-            if let rival {
-                Label("Delivering this closes “\(rival.lane.name)”", systemImage: "arrow.triangle.branch")
-                    .font(.callout).foregroundStyle(PortPalette.brass)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
+        // Contain, so the order's own keys (review, plot pickup) stay reachable.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wire.campaign.bid.\(index)")
     }
 

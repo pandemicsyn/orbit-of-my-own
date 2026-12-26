@@ -6,112 +6,94 @@ import GameCore
 /// log draws. Nothing here writes to the career: letters, decisions and
 /// dates come from `CaptainRecord` and `CampaignRun` as they stand now.
 ///
-/// Only the game's own story pack can speak as a built-in person. Any other
-/// pack gets its own card, its own seal and its pack name, whatever it calls
-/// its contacts.
+/// Only the game's own personal arcs, resolved through `catalog.lives`,
+/// speak as built-in people. Every other campaign is a guest: it gets its
+/// own card keyed by pack, story and contact, a seal instead of a portrait
+/// and its pack name, whatever it calls its contacts.
 enum LogCast {
-    /// The built-in correspondence pack. External packs cannot use an
-    /// `orbit.` namespace, so a guest can never arrive under this name.
-    static let trustedNamespace = "orbit.lives"
-
-    static let family = ["dad", "kit", "rue"]
-    static let watch = ["tamsin", "del", "ada"]
-    static let belt = ["ren", "luz", "imani"]
-    static let builders = ["kite", "meridian", "caldera", "pelagic"]
+    /// The built-in arc for exactly this reference, or nil. A guest pack
+    /// cannot install under the `orbit.` namespace, and a stale or forged
+    /// revision under it never resolves here.
+    static func lives(_ source: StoryReference, in catalog: GameCatalog) -> Campaign? {
+        CaptainLives.owns(source) ? catalog.lives?.campaign(source) : nil
+    }
 
     static func trusted(_ source: StoryReference, in catalog: GameCatalog) -> Bool {
-        source.namespace == trustedNamespace && catalog.contentPacks.contains {
-            $0.id == source.namespace && $0.revision == source.revision && $0.isBundled
+        lives(source, in: catalog) != nil
+    }
+
+    /// The group a built-in correspondent belongs to: the official title of
+    /// the personal arc that names them.
+    static func circle(of contact: ContactID, catalog: GameCatalog) -> LogPerson.Circle {
+        guard let lives = catalog.lives,
+              let index = lives.campaigns.firstIndex(where: { $0.contact(contact.rawValue) != nil }) else {
+            return .desks
         }
+        return .init(rank: index, title: lives.campaigns[index].title)
     }
 
-    static func circle(builtIn id: String) -> LogPerson.Circle {
-        if family.contains(id) { return .family }
-        if watch.contains(id) { return .watch }
-        if belt.contains(id) { return .belt }
-        if builders.contains(id) { return .builder }
-        return .port
+    static func person(_ correspondent: Correspondent, catalog: GameCatalog) -> LogPerson {
+        LogPerson(key: .builtIn(correspondent.id.rawValue), name: correspondent.name, role: correspondent.role,
+                  circle: circle(of: correspondent.id, catalog: catalog), portrait: correspondent.portrait.rawValue)
     }
 
-    /// Portrait asset for a built-in person. Imani keeps the Ceres trade
-    /// authority's existing portrait. Art can arrive after the code: the
-    /// view checks `ContactArt.available` and falls back to a seal.
-    static func portrait(builtIn id: String, catalog: GameCatalog, registry: MerchantRegistry) -> String? {
-        switch id {
-        case "imani": return "character.ceres.trade-authority"
-        case "finch", "rook":
-            // The milestone's own desk, as the log has always shown it.
-            let moment: CaptainMoment = id == "finch" ? .finch : .rook
-            return registry.milestone(moment)?.authorityAt
-                .flatMap { catalog.stations[$0]?.visualIdentity.authorityPortraitAssetName }
-        default:
-            let known = family + watch + belt + builders
-            return known.contains(id) ? "character.contact." + id.lowercased() : nil
+    static func person(_ relationship: BuilderRelationship, catalog: GameCatalog) -> LogPerson {
+        let contact = relationship.contact
+        return LogPerson(key: .builtIn("builder." + contact.key), name: contact.name,
+                         role: contact.role + " · " + relationship.builder.rawValue,
+                         circle: .builders, portrait: "character.contact." + contact.key.lowercased())
+    }
+
+    /// A port desk that signs its own letters, drawn with that port's
+    /// authority portrait, as the log has always shown it.
+    static func desk(_ name: String, at port: StationID, catalog: GameCatalog) -> LogPerson {
+        LogPerson(key: .builtIn("desk." + name), name: name, role: "Port desk · " + catalog.portName(port),
+                  circle: .desks, portrait: catalog.stations[port]?.visualIdentity.authorityPortraitAssetName)
+    }
+
+    /// Who wrote a license-record entry. Nil for the captain's own entries
+    /// and for notices no particular person signs.
+    static func author(of moment: CaptainMoment, record: CaptainRecord, registry: MerchantRegistry,
+                       catalog: GameCatalog) -> LogPerson? {
+        if let yard = registry.builders.first(where: { $0.rungs.contains { $0.moment == moment } }) {
+            return person(yard, catalog: catalog)
         }
-    }
-
-    /// Who wrote a license milestone. Nil means the captain's own entry or
-    /// a port notice that belongs to no one in particular.
-    static func author(of moment: CaptainMoment, origin: CaptainOrigin) -> String? {
-        switch moment {
-        case .licensed:
-            switch origin {
-            case .ownName: "dad"
-            case .offWatch: "tamsin"
-            case .beltRat: "imani"
-            case .corporate: "meridian"
-            case .courier: "dispatch"
-            case .dockworker: "fitting"
-            }
-        case .postcard: "tamsin"
-        case .firstInvoice, .family, .helpedFamily: "dad"
-        case .repaired, .vale, .lastAllotment: "imani"
-        case .finch: "finch"
-        case .rook, .deliveredSpares: "rook"
-        default: nil
+        if let who = record.correspondent(for: moment, catalog: catalog) { return person(who, catalog: catalog) }
+        guard let beat = registry.milestone(moment) else { return nil }
+        if let who = Correspondent.cast.first(where: { $0.name == beat.message.from }) {
+            return person(who, catalog: catalog)
         }
+        return beat.authorityAt.map { desk(beat.message.from, at: $0, catalog: catalog) }
     }
 
-    static func author(of commission: CaptainCommission) -> String? {
-        switch commission {
-        case .vale: "imani"
-        case .finch: "finch"
-        case .rook: "rook"
-        case .family: "dad"
-        default: nil
-        }
+    /// Who offers a private commission: its builder, or whoever wrote the
+    /// letter that opened it.
+    static func author(of job: CommissionDefinition, record: CaptainRecord, registry: MerchantRegistry,
+                       catalog: GameCatalog) -> LogPerson? {
+        if let yard = builder(of: job.id, registry: registry) { return person(yard, catalog: catalog) }
+        if let who = author(of: job.unlockedBy, record: record, registry: registry, catalog: catalog) { return who }
+        return Correspondent.cast.first { $0.name == job.sender }.map { person($0, catalog: catalog) }
     }
 
-    /// The card for one campaign contact, for a face in the Inbox. A guest
-    /// keeps its own name and pack, and never a built-in portrait.
+    static func builder(of commission: CaptainCommission, registry: MerchantRegistry) -> BuilderRelationship? {
+        registry.builders.first { $0.rungs.contains { $0.commission == commission } }
+    }
+
+    /// The card for one campaign contact. A built-in arc uses the game's
+    /// own correspondent; a guest keeps its own name and pack, and never a
+    /// built-in portrait or badge.
     static func person(_ contact: String, in arc: Campaign, source: StoryReference,
                        catalog: GameCatalog) -> LogPerson {
         let named = arc.contact(contact)
-        if trusted(source, in: catalog) {
-            let names = fallback(contact)
-            return LogPerson(key: .builtIn(contact), name: named?.name ?? names.name, role: named?.role ?? names.role,
-                             circle: circle(builtIn: contact),
-                             portrait: catalog.registry.flatMap { portrait(builtIn: contact, catalog: catalog, registry: $0) })
+        if lives(source, in: catalog) != nil {
+            if let who = ContactID(rawValue: contact).correspondent { return person(who, catalog: catalog) }
+            return LogPerson(key: .builtIn(contact), name: named?.name ?? contact, role: named?.role ?? arc.title,
+                             circle: circle(of: ContactID(rawValue: contact), catalog: catalog), portrait: nil)
         }
         let pack = catalog.contentPacks.first { $0.id == source.namespace && $0.revision == source.revision }
-        return LogPerson(key: .guest(namespace: source.namespace, contact: contact), name: named?.name ?? contact,
-                         role: named?.role ?? "Correspondent", circle: .guest, portrait: nil,
-                         pack: pack?.title ?? source.namespace)
-    }
-
-    /// Names to use before the built-in pack introduces someone itself.
-    static func fallback(_ id: String) -> (name: String, role: String) {
-        switch id {
-        case "dad": ("Family channel", "Your family’s two freighters")
-        case "tamsin": ("Tamsin", "The old watch · Terran Navy")
-        case "imani": ("Imani Vale", "Water allocation · Ceres")
-        case "finch": ("Elara Finch", "Express mail · Earth-Luna")
-        case "rook": ("Cassian Rook", "Director · Arcadia, Mars")
-        case "meridian": ("Meridian Freight", "Your old dealer desk")
-        case "dispatch": ("Dispatch desk", "Relay mail · inner worlds")
-        case "fitting": ("Fitting crew", "Utility racks · shop rate")
-        default: (id.capitalized, "Correspondent")
-        }
+        return LogPerson(key: .guest(namespace: source.namespace, story: source.story, contact: contact),
+                         name: named?.name ?? contact, role: named?.role ?? "Correspondent", circle: .guests,
+                         portrait: nil, pack: pack?.title ?? source.namespace)
     }
 }
 
@@ -133,23 +115,22 @@ enum ContactArt {
 struct LogPerson: Identifiable, Equatable {
     enum Key: Hashable {
         case builtIn(String)
-        case guest(namespace: String, contact: String)
+        /// Two stories in one pack may both name a contact `kit`; they are
+        /// different people.
+        case guest(namespace: String, story: String, contact: String)
     }
 
-    enum Circle: Int, Comparable {
-        case family, watch, belt, builder, port, guest
+    /// A group of correspondents, in display order.
+    struct Circle: Hashable, Comparable {
+        let rank: Int
+        let title: String
 
-        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+        static let builders = Circle(rank: 10, title: "Shipbuilders")
+        static let desks = Circle(rank: 11, title: "Ports and desks")
+        static let guests = Circle(rank: 20, title: "Story packs")
 
-        var title: String {
-            switch self {
-            case .family: "Family"
-            case .watch: "The old watch"
-            case .belt: "Belt dispatch"
-            case .builder: "Shipbuilders"
-            case .port: "Ports and desks"
-            case .guest: "Story packs"
-            }
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            lhs.rank == rhs.rank ? lhs.title < rhs.title : lhs.rank < rhs.rank
         }
     }
 
@@ -159,7 +140,7 @@ struct LogPerson: Identifiable, Equatable {
     var circle: Circle
     /// A portrait name to try. Guests never receive one.
     var portrait: String?
-    /// The installed pack a guest wrote from.
+    /// The installed pack a guest wrote from. Nil for the game's own cast.
     var pack: String?
     var memories: [LogMemory] = []
     var waiting: Int = 0
@@ -167,24 +148,20 @@ struct LogPerson: Identifiable, Equatable {
     var id: String {
         switch key {
         case .builtIn(let id): "person." + id
-        // Pack namespaces cannot contain "/", so the pair stays unique.
-        case .guest(let namespace, let contact): "guest." + namespace + "/" + contact
+        // Pack namespaces cannot contain "/", so the triple stays unique.
+        case .guest(let namespace, let story, let contact): "guest." + namespace + "/" + story + "/" + contact
         }
     }
+
+    var isGuest: Bool { pack != nil }
+    var isBuilder: Bool { circle == .builders }
 
     var lastHeard: GameTime? { memories.map(\.at).max() }
 
     /// The name, with the pack for anyone outside the game's own cast.
     var signature: String {
         guard let pack else { return name }
-        return name + "  ·  " + pack
-    }
-
-    /// The same, without repeating a title shown beside it. A guest is
-    /// always marked as a story pack.
-    func signature(beside title: String) -> String {
-        guard let pack else { return name }
-        return name + "  ·  " + (pack == title ? "Story pack" : pack)
+        return name + "  ·  Story pack “" + pack + "”"
     }
 }
 
@@ -199,6 +176,15 @@ struct LogMemory: Identifiable, Equatable {
     let detail: String
 }
 
+/// One bid in a request: its own customer and its posted terms.
+struct LogBid: Identifiable, Equatable {
+    let offer: FreightOffer
+    let name: String
+    let sender: LogPerson.Key?
+    let senderName: String
+    var id: String { offer.id }
+}
+
 /// Work someone is waiting on. Built from live state only.
 struct LogRequest: Identifiable, Equatable {
     enum Source: Equatable {
@@ -206,23 +192,40 @@ struct LogRequest: Identifiable, Equatable {
         case commission(CaptainCommission)
     }
 
+    enum Kind: Equatable {
+        /// One of the game's own personal arcs.
+        case personal
+        /// A campaign from an installed pack.
+        case story
+        /// Standing private work from a port contact or a family desk.
+        case commission
+        /// A shipbuilder's private work, listed on the Shipbuilders desk.
+        case builder
+    }
+
     let id: String
     let source: Source
+    let kind: Kind
     let person: LogPerson.Key?
     let sender: String
     let title: String
-    let offers: [FreightOffer]
+    /// The letter that asked, for a campaign.
+    let letter: String?
+    let opened: GameTime?
+    let bids: [LogBid]
     /// Absent for a commission, which waits until its loads are used.
     let deadline: GameTime?
     /// Set when the deadline has passed but the clock has not filed it yet.
     let lapsed: Bool
     /// The bid already signed and aboard, which the captain is carrying.
     var carrying: FreightOffer? = nil
-    let stakes: [String]
     let warning: String?
+
+    var offers: [FreightOffer] { bids.map(\.offer) }
 
     /// Still needs the captain: open, not lapsed and not already aboard.
     var needsAnswer: Bool { !lapsed && carrying == nil }
+    var isCampaign: Bool { kind == .personal || kind == .story }
 }
 
 struct LogPort: Identifiable, Equatable {
@@ -234,65 +237,48 @@ struct LogPort: Identifiable, Equatable {
 
 struct CaptainLogPeople {
     let people: [LogPerson]
+    /// Campaign letters still open, soonest deadline first, personal arcs
+    /// ahead of installed packs.
     let waiting: [LogRequest]
+    /// Private commissions open to this license, builders included.
+    let commissions: [LogRequest]
     let standing: [LogPort]
 
     init(state: GameState, catalog: GameCatalog, record: CaptainRecord, registry: MerchantRegistry) {
         var cards: [LogPerson.Key: LogPerson] = [:]
-        let origin = record.license.origin
 
-        func builtIn(_ id: String) -> LogPerson.Key {
-            let key = LogPerson.Key.builtIn(id)
-            if cards[key] == nil {
-                let names = LogCast.fallback(id)
-                cards[key] = LogPerson(key: key, name: names.name, role: names.role,
-                                       circle: LogCast.circle(builtIn: id),
-                                       portrait: LogCast.portrait(builtIn: id, catalog: catalog, registry: registry))
-            }
-            return key
+        func enroll(_ person: LogPerson) -> LogPerson.Key {
+            if cards[person.key] == nil { cards[person.key] = person }
+            return person.key
         }
 
         for entry in record.log {
-            guard let author = LogCast.author(of: entry.id, origin: origin) else { continue }
-            let key = builtIn(author)
+            guard let author = LogCast.author(of: entry.id, record: record, registry: registry, catalog: catalog)
+            else { continue }
+            let key = enroll(author)
             let note = record.message(entry.id, catalog: catalog)
-            let kind: LogMemory.Kind = entry.id == .postcard ? .sent : .letter
-            cards[key]?.memories.append(LogMemory(id: "moment." + entry.id.rawValue, at: entry.at, kind: kind,
-                                                  title: note.subject, detail: note.text))
+            let sent = entry.id == .postcard
+            cards[key]?.memories.append(LogMemory(id: "moment." + entry.id.rawValue, at: entry.at,
+                                                  kind: sent ? .sent : .letter,
+                                                  title: sent ? "You sent: " + note.subject : note.subject,
+                                                  detail: note.text))
         }
 
         var requests: [LogRequest] = []
         for run in state.correspondence {
             guard let arc = catalog.campaign(run.source) else { continue }
-            let trusted = LogCast.trusted(run.source, in: catalog)
-            let packTitle = catalog.contentPacks.first {
-                $0.id == run.source.namespace && $0.revision == run.source.revision
-            }?.title ?? run.source.namespace
+            let personal = LogCast.trusted(run.source, in: catalog)
 
             func person(_ contact: String) -> LogPerson.Key {
-                if trusted {
-                    let key = builtIn(contact)
-                    if let named = arc.contact(contact) {
-                        cards[key]?.name = named.name
-                        cards[key]?.role = named.role
-                    }
-                    return key
-                }
-                let key = LogPerson.Key.guest(namespace: run.source.namespace, contact: contact)
-                if cards[key] == nil {
-                    let named = arc.contact(contact)
-                    cards[key] = LogPerson(key: key, name: named?.name ?? contact, role: named?.role ?? "Correspondent",
-                                           circle: .guest, portrait: nil, pack: packTitle)
-                }
-                return key
+                enroll(LogCast.person(contact, in: arc, source: run.source, catalog: catalog))
             }
 
             for visit in run.visits {
                 guard let step = arc.step(visit.id) else { continue }
                 let writer = person(step.sender)
-                cards[writer]?.memories.append(LogMemory(id: "\(run.id)/\(visit.id)/letter", at: visit.openedAt,
-                                                         kind: .letter, title: arc.title, detail: step.message))
                 if let decision = visit.decision {
+                    cards[writer]?.memories.append(LogMemory(id: "\(run.id)/\(visit.id)/letter", at: visit.openedAt,
+                                                             kind: .letter, title: arc.title, detail: step.message))
                     guard let outcome = decision.outcome(in: step) else { continue }
                     let job = step.jobs.first { $0.id == decision.job }
                     let kind: LogMemory.Kind = switch decision.reason {
@@ -311,23 +297,38 @@ struct CaptainLogPeople {
                     cards[answerer]?.memories.append(memory)
                     if answerer != writer { cards[writer]?.memories.append(memory) }
                 } else {
-                    let ask = Self.request(run: run, visit: visit, step: step, arc: arc, writer: writer,
-                                           name: cards[writer]?.name ?? step.sender, state: state, catalog: catalog)
+                    // An open letter is shown once, as the request itself.
+                    let bids = visit.offers.enumerated().map { index, offer in
+                        let job = step.jobs.indices.contains(index) ? step.jobs[index] : nil
+                        let key = job.map { person($0.sender) }
+                        return LogBid(offer: offer, name: job?.name ?? offer.lane.name, sender: key,
+                                      senderName: key.flatMap { cards[$0]?.name } ?? job?.sender ?? "")
+                    }
+                    let signed = state.activeJourney?.manifest.contract.flatMap { visit.offers.contains($0) ? $0 : nil }
+                    let ask = LogRequest(
+                        id: "\(run.id)/\(visit.id)", source: .campaign(run: run.id, step: visit.id),
+                        kind: personal ? .personal : .story, person: writer,
+                        sender: cards[writer]?.name ?? step.sender, title: arc.title, letter: step.message,
+                        opened: visit.openedAt, bids: bids, deadline: visit.deadline,
+                        lapsed: signed == nil && state.currentTime >= visit.deadline, carrying: signed,
+                        warning: step.missed.industry.map { "If the deadline passes · " + $0.summary(in: catalog) })
                     if ask.needsAnswer { cards[writer]?.waiting += 1 }
                     requests.append(ask)
                 }
             }
         }
 
+        var standingWork: [LogRequest] = []
         for job in registry.commissions where job.available(to: record) {
-            let key = LogCast.author(of: job.id).map(builtIn)
+            let author = LogCast.author(of: job, record: record, registry: registry, catalog: catalog)
+            let key = author.map(enroll)
             let signed = state.activeJourney?.manifest.contract.flatMap { $0.commission == job.id ? $0 : nil }
-            if let key, signed == nil { cards[key]?.waiting += 1 }
-            requests.append(LogRequest(
-                id: "commission." + job.id.rawValue, source: .commission(job.id), person: key,
-                sender: key.flatMap { cards[$0]?.name } ?? job.sender,
-                title: job.lanes.first?.name ?? "Private commission", offers: [], deadline: nil, lapsed: false,
-                carrying: signed, stakes: [], warning: nil))
+            standingWork.append(LogRequest(
+                id: "commission." + job.id.rawValue, source: .commission(job.id),
+                kind: LogCast.builder(of: job.id, registry: registry) == nil ? .commission : .builder,
+                person: key, sender: author?.name ?? job.sender,
+                title: job.lanes.first?.name ?? "Private commission", letter: nil, opened: nil, bids: [],
+                deadline: nil, lapsed: false, carrying: signed, warning: nil))
         }
 
         people = cards.values.map { card in
@@ -345,13 +346,14 @@ struct CaptainLogPeople {
             return left == right ? lhs.id < rhs.id : left > right
         }
         waiting = requests.sorted { lhs, rhs in
+            if lhs.needsAnswer != rhs.needsAnswer { return lhs.needsAnswer }
+            if lhs.kind != rhs.kind { return lhs.kind == .personal }
             switch (lhs.deadline, rhs.deadline) {
-            case let (left?, right?): left == right ? lhs.id < rhs.id : left < right
-            case (_?, nil): true
-            case (nil, _?): false
-            case (nil, nil): lhs.id < rhs.id
+            case let (left?, right?): return left == right ? lhs.id < rhs.id : left < right
+            default: return lhs.id < rhs.id
             }
         }
+        commissions = standingWork
         standing = Self.standing(record: record, registry: registry, catalog: catalog)
     }
 
@@ -359,28 +361,9 @@ struct CaptainLogPeople {
         key.flatMap { key in people.first { $0.key == key } }
     }
 
-    /// Each open bid with its pay, the bid it would close and the change it
-    /// sets off. The words of an outcome stay sealed until it happens.
-    private static func request(run: CampaignRun, visit: CampaignRun.Visit, step: Campaign.Step, arc: Campaign,
-                                writer: LogPerson.Key, name: String, state: GameState,
-                                catalog: GameCatalog) -> LogRequest {
-        var stakes: [String] = []
-        for (index, offer) in visit.offers.enumerated() {
-            var line = "\(offer.lane.name) · \(offer.lane.payment.credits)"
-            if step.jobs.indices.contains(index), let change = step.jobs[index].delivered.industry {
-                line += " · " + change.summary(in: catalog)
-            }
-            if let rival = visit.offers.first(where: { $0.id != offer.id }) {
-                line += " · closes “\(rival.lane.name)”"
-            }
-            stakes.append(line)
-        }
-        let signed = state.activeJourney?.manifest.contract.flatMap { visit.offers.contains($0) ? $0 : nil }
-        return LogRequest(
-            id: "\(run.id)/\(visit.id)", source: .campaign(run: run.id, step: visit.id), person: writer,
-            sender: name, title: arc.title, offers: visit.offers, deadline: visit.deadline,
-            lapsed: signed == nil && state.currentTime >= visit.deadline, carrying: signed, stakes: stakes,
-            warning: step.missed.industry.map { "If the deadline passes · " + $0.summary(in: catalog) })
+    /// Everything a person is waiting on: their letters and their own work.
+    func requests(for key: LogPerson.Key) -> [LogRequest] {
+        waiting.filter { $0.person == key } + commissions.filter { $0.person == key }
     }
 
     /// Home ports first, in registry order, then every other port the
