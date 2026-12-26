@@ -22,7 +22,7 @@ extension GameState {
         if personal {
             // Whether a private gate held must not show in a rehearsal, so
             // answer from the installed definitions alone and always start fresh.
-            rehearsal.campaignHistory?.removeAll { $0.id == source.campaignKey }
+            rehearsal = withoutCampaign(source.campaignKey)
             if catalog.installedEarlier(source) {
                 warnings.append("An installed revision defines this campaign. If it has already begun, installing a revision will not restart it.")
             }
@@ -135,10 +135,28 @@ extension GameState {
 }
 
 extension GameCatalog {
-    /// A campaign is personal if this draft or any installed revision gates
-    /// it on private career progress, directly or through an earlier ending.
+    /// Campaigns in a namespace that depend on private career progress,
+    /// directly or through an ending, across every installed revision and
+    /// an optional draft. A revision can never make such a campaign public.
+    func personalCampaigns(in namespace: String, adding draft: [Campaign] = []) -> Set<String> {
+        let arcs = contentPacks.filter { $0.id == namespace }.flatMap(\.campaigns) + draft
+        var found = Set(arcs.filter { $0.when?.isPrivate == true }.map(\.id))
+        while true {
+            let next = found.union(arcs.filter { arc in arc.when?.ending.map { found.contains($0.campaign) } == true }.map(\.id))
+            if next == found { return found }
+            found = next
+        }
+    }
+
     func campaignIsPersonal(_ source: StoryReference) -> Bool {
-        contentPacks.contains { $0.id == source.namespace && $0.personalCampaigns.contains(source.story) }
+        personalCampaigns(in: source.namespace).contains(source.story)
+    }
+
+    /// Whether the review should say a campaign is checked privately.
+    public func isPrivatelyGated(_ arc: Campaign) -> Bool {
+        contentPacks.contains { pin in
+            pin.campaigns.contains(arc) && personalCampaigns(in: pin.id).contains(arc.id)
+        }
     }
 
     func installedEarlier(_ source: StoryReference) -> Bool {
@@ -148,11 +166,14 @@ extension GameCatalog {
     }
 }
 
-extension ContentPin {
-    var personalCampaigns: Set<String> {
-        campaigns.reduce(into: []) { found, arc in
-            guard let gate = arc.when else { return }
-            if gate.isPrivate || gate.ending.map({ found.contains($0.campaign) }) == true { found.insert(arc.id) }
-        }
+extension GameState {
+    /// Drop a run and the postings it left on the board, so a sealed
+    /// rehearsal starts from the same history whether or not it began.
+    func withoutCampaign(_ key: String) -> GameState {
+        var copy = self
+        let offers = Set(campaigns.filter { $0.id == key }.flatMap { $0.visits.flatMap(\.offers) }.map(\.id))
+        copy.campaignHistory?.removeAll { $0.id == key }
+        copy.board.offers.removeAll { offers.contains($0.id) }
+        return copy
     }
 }

@@ -128,7 +128,7 @@ enum WireTool: String, CaseIterable, Sendable {
             "industry": change, "jobs": list(job, max: 2), "declined": outcome, "missed": outcome
         ], required: ["id", "sender", "message", "days", "jobs", "declined", "missed"])
         var collected = id
-        collected["description"] = "A hulls[].id from get_universe. Counts once registered, including after a trade-in."
+        collected["description"] = "A hulls[].id of a game-supplied model. Ships launched or designed through packs are not accepted yet. Counts once registered, including after a trade-in."
         var commission = object(["id": id, "deliveries": int(1, 100)], required: ["id"])
         commission["description"] = "A commissions[].id from get_universe. Omit deliveries for an offered relationship. Otherwise 1 to that commission's limit."
         var personal = object([

@@ -101,7 +101,9 @@ extension GameState {
             // Every fact below only grows: lifetime counters, the model book,
             // the captain's log, completed work and settled endings.
             if let count = rule.paidTrips, ledger.paidTrips < count { return false }
-            if let hull = rule.collected, !collectedModels(in: catalog).contains(.init(rawValue: hull)) { return false }
+            if let hull = rule.collected {
+                guard captain != nil, collectedModels(in: catalog).contains(.init(rawValue: hull)) else { return false }
+            }
             if let terms = rule.commission {
                 guard let captain, let job = catalog.registry?.commission(.init(rawValue: terms.id)) else { return false }
                 if let count = terms.deliveries {

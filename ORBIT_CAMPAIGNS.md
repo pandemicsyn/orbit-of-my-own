@@ -54,7 +54,7 @@ The Wire needs to be open. Every supplied condition in the optional `when` objec
 | `award` | A known supplier `program` and a `reason` of `qualified`, `declined` or `expired`. |
 | `ending` | An earlier `campaign` in the same pack and one of its named endings as `result`, for example `{"campaign":"pump","result":"sold"}`. |
 | `paidTrips` | At least 1–10,000 lifetime paid trips. Jobs, public cabin flights, first spot sales of an arrival and Belt shifts each count once per trip. |
-| `collected` | A hull ID from `get_universe`. The captain has registered that model, including one since traded in. |
+| `collected` | A hull ID from `get_universe` for a model the game supplies. Pack-launched series and designs are not accepted yet. The captain has registered that model, including one since traded in. |
 | `commission` | A private customer `id` from `get_universe` `commissions`. Without `deliveries`, the customer has offered the work. With `deliveries` from 1 to that commission's `limit`, at least that many runs are complete. |
 | `personal` | A built-in personal `story` (`family`, `watch` or `belt`) and one of its named endings as `result`. Read the endings from `get_universe` `personalStories`. |
 
@@ -62,7 +62,7 @@ The Wire needs to be open. Every supplied condition in the optional `when` objec
 
 The last four conditions read the captain's private career. The game checks them locally when that fact changes, such as after an arrival, a purchase, a postcard, a Belt shift, a decision or a missed deadline. Each fact only grows, so a campaign introduced once stays valid after a save, a trade-in or a long absence. Validation and rehearsal use the catalog alone. They never report whether this captain qualifies, owns a model, has heard from a customer or reached an ending.
 
-A campaign that uses `paidTrips`, `collected`, `commission` or `personal` cannot change an industrial site. The same rule applies to any later campaign that depends on its `ending`. Otherwise public industry would reveal when a private condition held. Use letters and private jobs instead. Earlier conditions keep their existing powers, and existing packs are unaffected.
+A campaign that uses `paidTrips`, `collected`, `commission` or `personal` cannot change an industrial site. The same rule applies to any later campaign that depends on its `ending`. Once any installed revision gates a campaign privately, a later revision cannot make it public. Otherwise public industry would reveal when a private condition held. Use letters and private jobs instead. Earlier conditions keep their existing powers, and existing packs are unaffected.
 
 ```json
 {

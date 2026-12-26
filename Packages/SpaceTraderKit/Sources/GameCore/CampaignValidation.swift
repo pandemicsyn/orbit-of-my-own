@@ -8,8 +8,9 @@ extension OrbitDocument {
         }
         var earlier = [String: Set<String>]()
         // Campaigns that depend on the captain's private career, directly or
-        // through an earlier ending in this pack. Bundled stories are exempt.
-        var personal = Set<String>()
+        // through an ending, in this draft or any installed revision of the
+        // pack. Bundled stories are exempt.
+        let personal = catalog.personalCampaigns(in: namespace, adding: arcs)
         for (i, arc) in arcs.enumerated() {
             let root = "campaigns[\(i)]"
             try Self.identifier(arc.id, field: root + ".id")
@@ -32,7 +33,6 @@ extension OrbitDocument {
                     throw ContentError(root + ".when.ending", "Use an ending of an earlier campaign in this pack.")
                 }
                 try gate.checkCareer(in: catalog, field: root + ".when")
-                if gate.isPrivate || gate.ending.map({ personal.contains($0.campaign) }) == true { personal.insert(arc.id) }
             }
             if personal.contains(arc.id), !namespace.hasPrefix("orbit."), arc.changesIndustry {
                 throw ContentError(root + ".when", "A campaign that depends on private career progress cannot change an industrial site. Remove industry from its steps and outcomes.")

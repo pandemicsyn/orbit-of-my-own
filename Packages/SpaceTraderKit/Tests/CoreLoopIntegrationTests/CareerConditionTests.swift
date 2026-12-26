@@ -162,6 +162,25 @@ struct CareerConditionTests {
         // The same public gate keeps its existing industrial powers.
         loud["when"] = ["deliveries": 1]
         _ = try admit(pack([loud]), to: base)
+
+        // A later revision cannot make a private campaign public, or give
+        // a sequel of it an industrial effect, once a revision is installed.
+        let installed = try GameContent.newCareer.catalog.installingContent(
+            pack([errand("note", when: ["collected": "hull.mule"])]))
+        var opened = loud
+        opened["id"] = "note"
+        opened["when"] = ["deliveries": 1]
+        #expect { try installed.installingContent(pack([opened], revision: 2)) } throws: {
+            ($0 as? ContentError)?.field == "campaigns[0].when"
+        }
+        var sequel = loud
+        sequel["id"] = "sequel"
+        sequel["when"] = ["ending": ["campaign": "note", "result": "kept"]]
+        #expect { try installed.installingContent(pack([errand("note", when: ["deliveries": 1]), sequel], revision: 2)) } throws: {
+            ($0 as? ContentError)?.field == "campaigns[1].when"
+        }
+        let quiet = try installed.installingContent(pack([errand("note", when: ["deliveries": 1])], revision: 2))
+        #expect(quiet.isPrivatelyGated(try #require(quiet.currentPacks.first { $0.id == "ceres.letters" }?.campaigns.first)))
     }
 
     @Test func aNewHullOpensACollectorLetterThatSurvivesAnImmediateReload() throws {
@@ -206,7 +225,8 @@ struct CareerConditionTests {
         game.catalog = try admit(pack([
             errand("loan", when: ["personal": ["story": "family", "result": "bridge-loan"]]),
             errand("breakers", when: ["personal": ["story": "family", "result": "breakers"]], endings: "b-"),
-            errand("regular", when: ["commission": ["id": "family"], "paidTrips": 2], endings: "r-")
+            errand("regular", when: ["commission": ["id": "family"], "paidTrips": 2], endings: "r-"),
+            errand("repaired", when: ["personal": ["story": "family", "result": "repaired"]], endings: "f-")
         ]), to: game.catalog)
         try game.state.beginCampaigns(catalog: game.catalog)
         #expect(game.state.campaigns.count == 1)
@@ -234,6 +254,24 @@ struct CareerConditionTests {
         try carried.send(.advanceTime(to: carried.now.addingDays(400)))
         #expect(run("family", in: carried.state)?.ending(in: carried.catalog) == "repaired")
         #expect(carried.state.captain?.received("family") == false && run("regular", in: carried.state) == nil)
+        let repaired = try #require(run("repaired", in: carried.state))
+        #expect(repaired.eligibleAt == carried.state.campaigns.first?.visits.last?.decision?.at)
+        // An older build without the family letter: the upgrade awards it
+        // on load and opens the waiting relationship at that checkpoint.
+        var upgraded = carried
+        let registry = try #require(carried.catalog.registry)
+        upgraded.catalog.registry = MerchantRegistry(
+            homes: registry.homes, earth: registry.earth, ceres: registry.ceres, venus: registry.venus,
+            mail: registry.mail, postcardPrompt: registry.postcardPrompt,
+            milestones: registry.milestones.filter { !["family", "helpedFamily"].contains($0.id.rawValue) },
+            commissions: registry.commissions)
+        try upgraded.deliverWater()
+        #expect(upgraded.state.captain?.received("family") == false && run("regular", in: upgraded.state) == nil)
+        upgraded.catalog = carried.catalog
+        try upgraded.restore()
+        #expect(upgraded.state.captain?.received("family") == true)
+        #expect(run("regular", in: upgraded.state)?.eligibleAt == upgraded.now)
+        try upgraded.restore()
         try carried.deliverWater()
         #expect(carried.state.captain?.received("family") == true)
         let regular = try #require(run("regular", in: carried.state))
@@ -251,7 +289,7 @@ struct CareerConditionTests {
         try game.state.beginCampaigns(catalog: game.catalog)
         #expect(run("note", in: game.state) != nil)
         var never = game
-        never.state.campaignHistory = []
+        never.state = game.state.withoutCampaign(try #require(run("note", in: game.state)?.id))
         let revision = try pack([errand("note", when: gate)], revision: 2)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -262,6 +300,7 @@ struct CareerConditionTests {
         #expect(started.warnings?.contains { $0.hasPrefix("An installed revision defines this campaign") } == true)
         #expect(started.warnings?.contains { $0.hasPrefix("Private career conditions") } == true)
         #expect(started.warnings?.contains { $0.hasPrefix("This campaign has already started") } == false)
+        #expect(started.orders == nil && started.warnings?.contains { $0.hasPrefix("Approved routes are not replayed") } == true)
         // A rehearsal awards nothing and leaves the career untouched.
         let before = game.state
         _ = try game.state.simulateContent(try pack([errand("later", when: ["collected": "hull.gantry"])],

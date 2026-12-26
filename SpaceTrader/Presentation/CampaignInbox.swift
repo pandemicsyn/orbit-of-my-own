@@ -191,7 +191,7 @@ struct CampaignReview: View {
             let title = catalog.personalStory(life.story)?.title ?? "your personal story"
             terms.append("a specific outcome of \(title)")
         }
-        if arc.when?.isPrivate == true { terms.append("checked privately on this Mac") }
+        if catalog.isPrivatelyGated(arc) { terms.append("checked privately on this Mac") }
         if let days = arc.steps.first?.delayDays, days > 0 { terms.append("\(days)d later") }
         return terms.joined(separator: " · ")
     }

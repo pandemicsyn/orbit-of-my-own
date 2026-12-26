@@ -89,13 +89,16 @@ public extension GameState {
             let source = pack.reference(for: arc)
             known.rehearsingCampaign = source
             var result = try base.testCampaign(arc, source: source, days: observeDays, catalog: known)
-            // Replay a personal campaign from a history without it, so an
-            // approved route reports the same thing whether or not it began.
-            var control = self
-            if known.campaignIsPersonal(source) { control.campaignHistory?.removeAll { $0.id == source.campaignKey } }
-            result.orders = try control.replayOrders(startInDays: startInDays, catalog: known) { state in
-                if !state.campaigns.contains(where: { $0.id == source.campaignKey }) {
-                    try state.introduceCampaign(source, catalog: known)
+            // A privately gated campaign has no industrial effect, so it can
+            // only touch a route if the captain takes its work. Replaying the
+            // live route could expose a signed job or posting it left behind.
+            if known.campaignIsPersonal(source) {
+                result.warnings?.append("Approved routes are not replayed for a privately gated campaign. It changes no industry, so a route only changes if the captain takes its work.")
+            } else {
+                result.orders = try replayOrders(startInDays: startInDays, catalog: known) { state in
+                    if !state.campaigns.contains(where: { $0.id == source.campaignKey }) {
+                        try state.introduceCampaign(source, catalog: known)
+                    }
                 }
             }
             if result.orders?.interrupted == true { result.warnings?.append("An approved route stops if the captain ignores this story.") }

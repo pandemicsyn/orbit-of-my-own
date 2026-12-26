@@ -346,7 +346,13 @@ struct AgentLinkTests {
             if let visible {
                 #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
                                               "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries", "factories",
-                                              "builders", "builderChanges", "shipDesigns", "settlements", "workshops", "passengerRoutes", "starliners"])
+                                              "builders", "builderChanges", "shipDesigns", "settlements", "workshops", "passengerRoutes", "starliners",
+                                              "commissions", "personalStories"])
+                // Campaign references describe the catalog, never this captain's progress.
+                let commissions = try #require(visible["commissions"] as? [Object])
+                #expect(commissions.compactMap { $0["id"] as? String } == (store.catalog.registry?.commissions ?? []).map(\.id.rawValue))
+                #expect(commissions.allSatisfy { Set($0.keys) == ["id", "sender", "limit"] })
+                #expect((visible["personalStories"] as? [Object])?.allSatisfy { Set($0.keys) == ["story", "title", "endings"] } == true)
                 let models = try #require(visible["hulls"] as? [Object])
                 #expect(!models.isEmpty)
                 let publicFields = Set(["id", "model", "role", "hold", "tank", "seats", "price", "driveRating", "dryMass",
