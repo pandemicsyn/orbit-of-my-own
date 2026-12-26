@@ -591,7 +591,21 @@ can take 36 flights past that, so use `reopen 2` there. `advance DAYS` steps thr
 the held clock. `startline` must directly follow `start origin`: put `size`, `viewport` and
 everything else after it. The desk's own
 start key, forecast and terms are not exercised by `startline`; use `dashboard.play` or
-`standing-escape.play` for those. Not run on this machine yet: rerun and record observed figures.
+`standing-escape.play` for those.
+
+These were the seed-31 checkpoints in the beta 26 integration runs. Start with
+`start origin NAME`, then `startline N` and `reopen HOURS` using the values below.
+Each run reached the end of its line and a further `reload` preserved the state.
+Check the decisions and signed terms first. Prices and travel times can change
+as the economy evolves.
+
+| Origin | N | Hours | Docked on day | Balance | Review |
+| --- | ---: | ---: | --- | ---: | --- |
+| ownName | 6 | 1 | 236.66 at Titan | 11,150 cr | Compare both bids and preview the Vesta pickup. The clock, cargo and credits stay put. |
+| offWatch | 12 | 2 | 1,634.90 at Titan | 20,275 cr | Try ⌥1 through ⌥4 in Shipbuilders. Caldera and Pelagic have made introductions. |
+| beltRat | 25 | 2 | 1,566.43 at Ceres | 33,574 cr | Check the small ship license, the bulk ore endorsement and the distinction cards in Accounts. |
+
+The following example also exercises the wake report and the menu bar dashboard.
 
 ```sh
 # One run per origin, from a fresh archive of the build under test (see Run above):
