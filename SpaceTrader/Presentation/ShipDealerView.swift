@@ -348,7 +348,7 @@ private struct DealerSheet: View {
                             SeriesNote(hull: model, now: now, catalog: catalog)
                             Text(model.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                             rigging
-                            if !model.capabilities.isEmpty {
+                            if !model.equipmentLabel.isEmpty {
                                 AccountLine("Specialist work", model.equipmentLabel)
                             }
                             if let bay = model.bay {
@@ -357,6 +357,7 @@ private struct DealerSheet: View {
                             AccountLine(retired ? "Used at" : "Dealers", ports.map(catalog.portName).joined(separator: " / "))
                             if !model.systems.isEmpty {
                                 AccountLine("Builder options", model.systems.map { $0.spec.name }.joined(separator: " / "))
+                                    .consoleHelp(model.systems.map { "\($0.spec.name) · \($0.spec.effects)" }.joined(separator: "\n"))
                             }
                         }
                         LicenseStatus(store: harbor.store, model: model)
@@ -475,6 +476,9 @@ private struct DealerSheet: View {
             } else {
                 spec("New · full tank", harbor.state.purchasePrice(for: model).credits, PortPalette.instrumentBlue)
             }
+        }
+        if !model.equipmentLabel(on: ship).isEmpty {
+            AccountLine("Specialist work", model.equipmentLabel(on: ship))
         }
         if !ship.installedModules.isEmpty {
             AccountLine("Included", ShipPlanFit(ship).equipmentNames, color: PortPalette.good)

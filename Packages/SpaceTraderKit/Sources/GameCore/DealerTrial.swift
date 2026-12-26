@@ -59,7 +59,7 @@ public extension GameState {
     func loadTrial(
         _ configuration: ShipState, at dealer: StationID, to destination: StationID,
         loading commodity: CommodityID, burn: BurnProfile, catalog: GameCatalog, planner: GameTransferPlanner,
-        searchForWindow: Bool = true
+        searchForWindow: Bool = true, quantity: Int? = nil, contract: FreightOffer? = nil
     ) -> DealerTrial? {
         guard configuration.validEquipment(in: catalog), let item = catalog.commodities[commodity],
               item.cargoUnitsPerItem > 0, let book = try? pricing(at: dealer, for: commodity, catalog: catalog) else { return nil }
@@ -67,14 +67,16 @@ public extension GameState {
         let id = ship.id
         ship.berth = nil
         ship.lots = []
+        ship.consignments = []
         ship.fuel = ship.fuelCapacity
         ship.fuelPurchasesAtPort = 0
-        var demo = GameState(
-            currentTime: currentTime,
-            player: PlayerState(credits: 0, ownedShips: [id: ship], activeShip: id, currentStation: dealer),
-            markets: markets, activeJourney: nil
-        )
-        demo.world = world
+        // Keep the captain's actual access, calendar and posting history.
+        // Only the simulated hull, load and wallet change.
+        var demo = self
+        demo.activeJourney = nil
+        demo.passage = nil
+        demo.beltFlight = nil
+        demo.player = PlayerState(credits: 0, ownedShips: [id: ship], activeShip: id, currentStation: dealer)
         demo.board = dealer == player.currentStation ? board : .posted(for: demo, catalog: catalog)
         func route(_ source: GameState) -> TransferQuote? {
             guard let now = try? planner.quote(
@@ -89,15 +91,21 @@ public extension GameState {
             return now
         }
         guard let empty = route(demo) else { return nil }
-        let count = catalog.availableVolume(on: ship, for: commodity) / item.cargoUnitsPerItem
-        guard count > 0 else { return nil }
+        let capacity = catalog.availableVolume(on: ship, for: commodity) / item.cargoUnitsPerItem
+        let count = quantity ?? capacity
+        guard count > 0, count <= capacity else { return nil }
         let purchase = try? book.order(.buy, commodity: commodity, quantity: count)
         // Even when stock is too thin to quote a sale, show full-load range.
         ship.lots = purchase?.lots ?? [CargoLot(commodity: commodity, quantity: count, unitCost: 0)]
         demo.player.ownedShips[id] = ship
         guard let full = route(demo) else { return nil }
         var estimate: VoyageForecast?
-        if purchase != nil, full.withinTank {
+        if let contract {
+            guard purchase != nil, full.withinTank,
+                  let job = try? demo.forecast(full, catalog: catalog, offer: contract),
+                  job.contractIssue == nil, job.manifest.contract?.id == contract.id else { return nil }
+            estimate = job
+        } else if purchase != nil, full.withinTank {
             estimate = try? demo.forecast(full, catalog: catalog)
             for offer in demo.board.offers where offer.destination == destination && offer.commodity == commodity &&
                 offer.quantity <= count {
