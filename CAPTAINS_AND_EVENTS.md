@@ -1,6 +1,6 @@
 # One captain, several ships, a living Solar System
 
-**Status, December 2026.** The [ships and Starliners guide](SHIPS_AND_STARLINERS.md) describes the playable features in sections 1–3. All fifteen hulls, four builders, local hangars, the Starliner timetable and [public cabin bookings](SHIPS_AND_STARLINERS.md#run-a-passenger-service) are live. The [economy report](ECONOMY_PLAN.md#verification-and-balance) covers their trading results. The [System Wire](WORLD_EVENTS.md) now covers 16 playable disruptions and opportunities, including three breakthroughs and four grades of solar flare. [Solo orders](ROADMAP.md#2-make-a-plan-worth-coming-back-to) can carry the player through three approved legs. [Standing orders](ECONOMY_PLAN.md#standing-orders) support a repeating line or a fresh choice of work for up to 365 flights. Hired captains remain a proposal.
+**Status, December 2026.** The [ships and Starliners guide](SHIPS_AND_STARLINERS.md) describes the playable features in sections 1–3. All fifteen hulls, four builders, local hangars, the Starliner timetable and [public cabin bookings](SHIPS_AND_STARLINERS.md#run-a-passenger-service) are live. The [economy report](ECONOMY_PLAN.md#verification-and-balance) covers their trading results. The [System Wire](WORLD_EVENTS.md) now covers 16 playable disruptions and opportunities, including three breakthroughs and four grades of solar flare. [Solo orders](ROADMAP.md#2-make-a-plan-worth-coming-back-to) can carry the player through six approved legs. [Standing orders](ECONOMY_PLAN.md#standing-orders) support a repeating line or a fresh choice of work for up to 365 flights. Hired captains remain a proposal.
 
 [Captain registration](#captain-registration) and [regular customers](#regular-customers) are playable. The [development roadmap](ROADMAP.md) puts scheduled solo voyages and regional trade ahead of the first hire.
 
@@ -18,18 +18,17 @@ The clock waits for **Sign license**. The ship, benefit and opening balance upda
 
 | Background | First ship | Advantage | Opening balance |
 | --- | --- | --- | ---: |
-| Belt Rat | Cicada | 10% extra base freight pay leaving Ceres | 1,600 cr |
-| Former Courier | Pipit | 15% extra base freight pay on regular Mail Pod contracts | 1,600 cr |
-| Dockworker | Cicada | 20% off new systems and utility fittings | 1,600 cr |
-| Corporate Expat | Cicada | 5% off new Meridian hulls, including a Mule for 20,425 cr | 1,600 cr |
-| Independent Trader · Under My Own Name | Pipit | 400 cr saved from dock wages | 2,000 cr |
-| Independent Trader · Off Watch | Petrel | 400 cr saved during naval service | 2,000 cr |
+| Under My Own Name | Kite Pipit | 400 cr saved from dock wages | 2,000 cr |
+| Off Watch | Pelagic Petrel | 400 cr saved during naval service | 2,000 cr |
+| Belt Rat | Meridian Cicada | 10% extra base pay on regular freight leaving Ceres | 1,600 cr |
+
+**Earlier licenses.** Former Couriers keep their 15% rate on regular Mail Pod freight. Dockworkers keep 20% off new parts. Corporate Expats keep 5% off new Meridian hulls. All three terms can also be earned during a career. Earning a rate you already have leaves it unchanged.
 
 Select your portrait or press **⌘K** to open the **Captain’s log**. The gold indicator means new mail. The log holds your signed license, port standing, illustrated introduction, correspondence and private work. Your name and callsign also travel on freight contracts and Starliner tickets. The first arrival at your home port brings a welcome, including a return to Ceres if you chose it as home.
 
 ### Two ways to become an Independent Trader
 
-Choose **Off Watch** or **Under My Own Name** under **Independent Trader**. Both have the same starting funds. The source of the savings and the people who write to you depend on the choice.
+**Off Watch** and **Under My Own Name** have the same starting funds. The source of the savings and the people who write to you depend on the choice.
 
 #### Off Watch
 
@@ -61,9 +60,21 @@ Your family frames the first paid invoice. Once you earn a repeat customer, both
 
 **Playtest.** Check the Earth constraint when switching origins and randomizing. Previewing a background never grants funds. Signing and reloading preserve one bonus, one identity and the right correspondence. Either origin can play the [opening deliveries](ECONOMY_PLAN.md#play-the-first-two-deliveries) without following its personal story.
 
+### Belt Rat
+
+> You grew up counting ice trains by the vibration in your bunk. Half the dispatchers on Ceres still know your voice on an open channel.
+
+The Cicada has room for a full coolant order and a little cargo of your own. Your Ceres rate adds 110 cr to **Arcadia coolant**. At Mars, ask how soon you can get spare parts back to the mine. You will hear from people on both sides of the dispatch desk.
+
+### Mail from home
+
+Your first dispatch and early introductions can arrive right away. After six [paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), check **⌘K** for a longer story about the people you left behind. [The cast](ArtSource/Contacts/PROMPTS.md) includes old friends, relatives and the people who keep the yards running. A letter can arrive years after the decision that prompted it.
+
+Read as much or as little as you like. Reviewing a job does not sign it. Check the route, load and deadline in the flight planner before you commit. A request can expire while you are away. Your standing orders keep looking for public work and leave personal decisions to you.
+
 ### Regular customers
 
-A paid contract earns one delivery at the receiving port. The first makes you **Known**. The second makes you a **Regular** and earns 5% more base pay on future standard freight bound there. This adds to the Belt Rat or Former Courier rate before rounding down to whole credits. The job and receipt show the amounts. Private and Wire deliveries count toward standing and pay their own posted rates. Spot sales, passenger visits and missed deadlines earn no delivery credit.
+A paid contract earns one delivery at the receiving port. The first makes you **Known**. The second makes you a **Regular** and earns 5% more base pay on future standard freight bound there. Applicable Ceres, mail and port rates add together before rounding down to whole credits. The job and receipt show the amounts. Private and Wire deliveries count toward standing and pay their own posted rates. Spot sales, passenger visits and missed deadlines earn no delivery credit.
 
 After [Arcadia coolant](ECONOMY_PLAN.md#play-the-first-two-deliveries), Mars offers two ways to meet a regular customer.
 
