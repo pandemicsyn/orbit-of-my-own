@@ -265,6 +265,7 @@ struct ShipRefit: View {
                 }
             }
         }
+        shopRate
         if let part {
             let spec = part.spec
             if part != ship.system { rigging(state.installation(part, on: ship, at: port, model: hull)) }
@@ -273,10 +274,7 @@ struct ShipRefit: View {
             if let site = hull.design.plan?.systems[part] {
                 Text(site.note).font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
-            if !catalog.suppliers(of: part, for: hull, on: state.currentTime).contains(port), harbor.player.storedSystem(part, at: port) == 0, ship.system != part {
-                let dealers = harbor.ports.filter { catalog.suppliers(of: part, for: hull, on: state.currentTime).contains($0) }
-                AccountLine("Stocked at", dealers.map(catalog.portName).joined(separator: " / "), color: PortPalette.brass)
-            }
+            counters(for: part)
         }
         if ship.system == nil, part != nil {
             clearButton("Use factory mount", selected: false) { propose(ShipPlanFit(utility: utility)) }
@@ -289,6 +287,44 @@ struct ShipRefit: View {
             clearButton("Store \(old.spec.name) at \(harbor.location)", selected: part == nil) { propose(ShipPlanFit(utility: utility)) }
         }
         capacityLine
+    }
+
+    /// Where this part is sold to this captain: the builder's dealers plus
+    /// any counter earned through standing, read from the same supplier
+    /// list the workshop checks before it fits anything.
+    @ViewBuilder private func counters(for part: ShipSystem) -> some View {
+        let counters = PartCounters(part, for: hull, state: state, catalog: catalog)
+        let sold = counters.sold, earned = counters.earned, suspended = counters.suspended
+        let local = sold.contains(port) || harbor.player.storedSystem(part, at: port) > 0 || ship.system == part
+        if earned.contains(port), ship.system != part {
+            Label("Your \(part.spec.builder.rawValue) counter · earned through standing", systemImage: "wrench.and.screwdriver.fill")
+                .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.good)
+                .accessibilityIdentifier("refit.counter.earned")
+        }
+        if !local {
+            let dealers = harbor.ports.filter(sold.contains)
+            AccountLine("Stocked at", dealers.isEmpty ? "No counter open" : dealers.map { port in
+                catalog.portName(port) + (earned.contains(port) ? " (your counter)" : "")
+            }.joined(separator: " / "), color: dealers.isEmpty ? PortPalette.warning : PortPalette.brass)
+                .accessibilityIdentifier("refit.stocked")
+        }
+        if !suspended.isEmpty {
+            AccountLine("Suspended", suspended.map(catalog.portName).joined(separator: " / "), color: PortPalette.warning)
+                .help("\(part.spec.builder.rawValue) no longer supplies these earned counters. They reopen if the builder's network returns.")
+                .accessibilityIdentifier("refit.suspended")
+        }
+    }
+
+    /// The parts discount as quoted, and where it came from.
+    @ViewBuilder private var shopRate: some View {
+        if let captain = state.captain, captain.holds(.partsRate) {
+            let percent = BuilderPrivilege.partsRate.percent
+            let source = CareerRateSource.of(.partsRate, captain: captain, state: state, catalog: catalog)
+            Label("Shop rate · \(percent)% off new parts, from \(source). Prices shown include it.", systemImage: "plus.diamond.fill")
+                .font(.caption.weight(.semibold)).foregroundStyle(PortPalette.good)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("refit.rate")
+        }
     }
 
     @ViewBuilder private var utilities: some View {
@@ -305,6 +341,7 @@ struct ShipRefit: View {
                 }
             }
         }
+        shopRate
         if let utility, utility != ship.fitting {
             rigging(state.installation(utility, on: ship, at: port, model: hull))
         }
@@ -412,11 +449,11 @@ struct ShipRefit: View {
         var rows: [Row] = []
         var removed: [String] = []
         if quote.changesSystem {
-            if let part { rows.append(Row(label: "Builder", value: part.spec.name, detail: source(quote.builder))) }
+            if let part { rows.append(Row(label: "Builder", value: part.spec.name, detail: source(quote.builder, list: part.spec.price))) }
             if let old = ship.system { removed.append(old.spec.name) }
         }
         if quote.changesUtility {
-            if let utility { rows.append(Row(label: "Utility", value: utility.title, detail: source(quote.utility))) }
+            if let utility { rows.append(Row(label: "Utility", value: utility.title, detail: source(quote.utility, list: UtilityFitting.price))) }
             if let old = ship.fitting { removed.append(old.title) }
         }
         if quote.rigging > 0 {
@@ -431,8 +468,10 @@ struct ShipRefit: View {
                       message: nil, rows: rows)
     }
 
-    private func source(_ price: InstallationCost) -> String {
-        price.parts == 0 ? "From locker" : "\(price.parts.credits) parts"
+    /// A discounted quote names the list price it came off.
+    private func source(_ price: InstallationCost, list: Int) -> String {
+        if price.parts == 0 { return "From locker" }
+        return "\(price.parts.credits) parts" + (price.parts < list ? " · shop rate, list \(list.credits)" : "")
     }
 
     private func priceLabel(_ mount: String, _ charge: InstallationCost, removed: Bool) -> some View {

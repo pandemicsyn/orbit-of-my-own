@@ -344,6 +344,7 @@ private struct DealerSheet: View {
                                 spec(retired ? "Last list" : harbor.state.purchasePrice(for: model) < model.price ? "Your rate" : "Price",
                                      retired ? model.price.credits : harbor.state.purchasePrice(for: model).credits, PortPalette.brass)
                             }
+                            dealerRate
                             SeriesNote(hull: model, now: now, catalog: catalog)
                             Text(model.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                             rigging
@@ -429,6 +430,18 @@ private struct DealerSheet: View {
                            route: $route, left: "As listed", right: successor?.displayName ?? (retired ? "Stock" : "New"))
         } else {
             FlightTrialView(harbor: harbor, hull: model, dealer: dealer).id(dealer)
+        }
+    }
+
+    /// The quoted discount on a new hull, beside the list price it came off.
+    /// Older licenses carry it from day one; an earned rate from its letter.
+    @ViewBuilder private var dealerRate: some View {
+        let rate = harbor.state.purchasePrice(for: model)
+        if !retired, rate < model.price, let captain = harbor.state.captain {
+            let source = CareerRateSource.of(.hullRate, captain: captain, state: harbor.state, catalog: catalog)
+            AccountLine("Dealer rate · from \(source)", "−\((model.price - rate).credits) off \(model.price.credits)", color: PortPalette.good)
+                .help("New \(model.builder.rawValue) hulls are quoted at your dealer rate. Used ships keep their asking price.")
+                .accessibilityIdentifier("dealer.rate")
         }
     }
 
