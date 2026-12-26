@@ -169,6 +169,9 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public var passengerNetwork: PassengerNetwork?
     public var stories: [WorldStory]
     public internal(set) var contentPacks: [ContentPin] = []
+    /// Built-in personal correspondence. Assembled from the app bundle,
+    /// never from a save's pins, and outside the pack library's limits.
+    public internal(set) var lives: CaptainLives?
     public package(set) var expansions: [MarketExpansion] = []
     public internal(set) var economyModules: [EconomyModule] = []
     public internal(set) var economyRecipes: [StationID: [EconomyModule.Recipe]] = [:]
