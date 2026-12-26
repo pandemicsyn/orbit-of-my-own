@@ -20,10 +20,13 @@ struct CaptainRegistry: View {
     @FocusState private var focus: Field?
     @FocusState private var lifeFocus: CaptainOrigin?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Lands VoiceOver on the first dispatch after the header jump, whose key goes away at the end.
+    @AccessibilityFocusState private var dispatchFocus: Bool
 
     /// Shared by the portrait picker and the short-window fit above it.
     private static let pickerSpacing: CGFloat = 13
     private static let keyGap: CGFloat = 6
+    private static let paperworkEnd = "license.paperworkEnd"
     private static func keySide(column: CGFloat) -> CGFloat { ((column - keyGap * 4) / 5).rounded(.down) }
     private enum Field { case name, callsign }
 
@@ -108,53 +111,56 @@ struct CaptainRegistry: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.top = $0 }
                     ScrollView {
-                        VStack(spacing: 0) {
-                            if !narrow, proxy.size.height >= max(910, papers + 200),
-                               let station = store.catalog.stations[registry.ceres],
-                               let starter, let hull = store.catalog.hulls[starter.hull] {
-                                BerthPanorama(station: station, asset: hull.asset,
-                                              state: store.state, ship: starter)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: min(width * 0.405, proxy.size.height - papers))
-                                    .clipped()
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
+                        ScrollViewReader { reader in
+                            VStack(spacing: 0) {
+                                if !narrow, proxy.size.height >= max(910, papers + 200),
+                                   let station = store.catalog.stations[registry.ceres],
+                                   let starter, let hull = store.catalog.hulls[starter.hull] {
+                                    BerthPanorama(station: station, asset: hull.asset,
+                                                  state: store.state, ship: starter)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: min(width * 0.405, proxy.size.height - papers))
+                                        .clipped()
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                    DockRule()
+                                }
+                                // While the paperwork runs past the footer, the lives
+                                // header offers a jump to its end in place of "Choose one".
+                                let more: (() -> Void)? = overflowing && !atEnd ? {
+                                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+                                        reader.scrollTo(Self.paperworkEnd, anchor: .bottom)
+                                    }
+                                    dispatchFocus = true
+                                } : nil
+                                lives(width: width, inset: inset, short: short, more: more)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { livesHeight = $0 }
                                 DockRule()
+                                let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
+                                    AnyLayout(HStackLayout(alignment: short || featured < photo ? .top : .center, spacing: inset))
+                                layout {
+                                    portraitPicker(size: photo, featured: featured, narrow: narrow)
+                                    if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
+                                    credentials(compact: width < 895)
+                                }
+                                .padding(.horizontal, inset)
+                                .padding(.vertical, rowPad)
+                                Color.clear.frame(height: 0).id(Self.paperworkEnd)
                             }
-                            lives(width: width, inset: inset, short: short)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { livesHeight = $0 }
-                            DockRule()
-                            let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
-                                AnyLayout(HStackLayout(alignment: short || featured < photo ? .top : .center, spacing: inset))
-                            layout {
-                                portraitPicker(size: photo, featured: featured, narrow: narrow)
-                                if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
-                                credentials(compact: width < 895)
-                            }
-                            .padding(.horizontal, inset)
-                            .padding(.vertical, rowPad)
+                            // Flexible, so a legacy scroller never covers the trailing edge.
+                            .frame(maxWidth: .infinity)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperwork = $0 }
                         }
-                        // Flexible, so a legacy scroller never covers the trailing edge.
-                        .frame(maxWidth: .infinity)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperwork = $0 }
                     }
                     .frame(height: scroll)
                     .scrollDismissesKeyboard(.interactively)
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollIndicators(overflowing ? .visible : .automatic)
-                    // Starts false, so an overflowing first view shows the cue
+                    // Starts false, so an overflowing first view offers the jump
                     // before any scroll callback arrives.
                     .onScrollGeometryChange(for: Bool.self) { geometry in
                         geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 12
                     } action: { _, end in atEnd = end }
-                    .overlay(alignment: .bottomTrailing) {
-                        // The narrow layout stacks the portrait keys under the
-                        // story column's corner, so it relies on the scroller.
-                        if overflowing && !atEnd && !narrow {
-                            MoreBelow().padding(.trailing, inset).padding(.bottom, 8)
-                        }
-                    }
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: overflowing && !atEnd)
                     .accessibilityIdentifier("license.paperwork")
                     VStack(spacing: 0) {
                         DockRule()
@@ -358,21 +364,50 @@ struct CaptainRegistry: View {
     /// Three equal cards. Each shows the ship, the money on signing and the
     /// edge that comes with that life. The detail beside the portrait follows
     /// the selected card.
-    private func lives(width: CGFloat, inset: CGFloat, short: Bool) -> some View {
+    private func lives(width: CGFloat, inset: CGFloat, short: Bool, more: (() -> Void)?) -> some View {
         let stacked = width < 700
         let compact = width < 895
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) :
             AnyLayout(HStackLayout(alignment: .top, spacing: compact ? 8 : 12))
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                InstrumentLabel("Three lives at Ceres")
-                Rectangle().fill(PortPalette.seam).frame(height: 1)
-                Text("Choose one")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(PortPalette.secondaryInk)
+                HStack(spacing: 10) {
+                    InstrumentLabel("Three lives at Ceres")
+                    Rectangle().fill(PortPalette.seam).frame(height: 1)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(more == nil ? "Three lives at Ceres, Choose one" : "Three lives at Ceres")
+                .accessibilityAddTraits(.isHeader)
+                // The row keeps the height of "Choose one" either way, so the
+                // jump never pushes the portrait keys toward the footer.
+                ZStack(alignment: .trailing) {
+                    Text("Choose one")
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                        .opacity(more == nil ? 1 : 0)
+                        .accessibilityHidden(true)
+                    if let more {
+                        Button(action: more) {
+                            HStack(spacing: 5) {
+                                Text("View first dispatch")
+                                Image(systemName: "arrow.down").font(.system(size: 10, weight: .bold))
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PortPalette.keyLight)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .overlay { ClippedPlate(cut: 5).stroke(PortPalette.brass.opacity(0.7)) }
+                        }
+                        .buttonStyle(.console)
+                        .padding(.vertical, -3)
+                        .fixedSize()
+                        .accessibilityLabel("View first dispatch")
+                        .accessibilityIdentifier("license.viewDispatch")
+                        .consoleHelp("Scroll to the story, who will write to you, and the first dispatch.")
+                        .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: more == nil)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
             layout {
                 ForEach(CaptainOrigin.newCareers, id: \.self) { origin in
                     lifeCard(origin, compact: compact, stacked: stacked, short: short)
@@ -515,6 +550,7 @@ struct CaptainRegistry: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("license.dispatch")
+                .accessibilityFocused($dispatchFocus)
             }
         }
     }
@@ -701,26 +737,6 @@ struct WorldBadge: View {
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         }
-    }
-}
-
-/// A small key-light tag under the story column while the story and first
-/// dispatch continue below. It sits clear of the portrait keys and never
-/// takes a click or focus.
-private struct MoreBelow: View {
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("Story and first dispatch below").font(.system(size: 11, weight: .semibold))
-            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(PortPalette.keyLight)
-        .padding(.horizontal, 10).frame(minHeight: 22)
-        .background(PortPalette.deepSteel.opacity(0.94), in: ClippedPlate(cut: 4))
-        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
-        .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .transition(.opacity)
     }
 }
 

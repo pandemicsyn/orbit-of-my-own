@@ -38,6 +38,15 @@ struct LicenseOfficeTests {
         #expect(seen == Set(CaptainOrigin.newCareers))
     }
 
+    /// Kit and Ren are kept for story characters (the sister Kit and the
+    /// organizer Ren Dlamini), so a random captain never shares their first name.
+    @Test func randomNamesAvoidStoryCharacters() {
+        for _ in 1...300 {
+            let given = rules.randomLicense().name.split(separator: " ").first.map(String.init)
+            #expect(given != "Kit" && given != "Ren")
+        }
+    }
+
     @Test func newCareerRejectsEarlierOriginsAndPinsOffWatchToEarth() throws {
         for origin in legacy { #expect(rules.sampleLicense(for: origin) == nil) }
         for origin in legacy {
