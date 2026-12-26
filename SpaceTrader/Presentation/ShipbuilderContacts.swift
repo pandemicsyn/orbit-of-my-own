@@ -189,7 +189,7 @@ struct ShipbuilderContacts: View {
                             }
                             .padding(.horizontal, 12).padding(.vertical, 4)
                             DockRule()
-                            WorkPane { detail(selected, compact: true).padding(14) }
+                            WorkPane { detail(selected, compact: true).padding(14) }.id(selected.id)
                         }
                     } else {
                         WorkPane {
@@ -397,10 +397,117 @@ private struct BuilderContactDetail: View {
                 BuilderHulls(builder: standing.builder, state: state, catalog: catalog, compact: true)
             }
             ladder
+            if let edition = relation?.edition, let job = catalog.registry?.commission(edition.commission) {
+                evaluation(edition, job: job)
+            }
             work
             counters
             record
         }
+    }
+
+    @State private var pendingPlate: ShipID?
+    @State private var plateError: String?
+
+    private func evaluation(_ edition: FactoryEdition, job: CommissionDefinition) -> some View {
+        let yards = state.editionYards(edition, catalog: catalog)
+        let invited = state.captain?.received(edition.invitation) == true
+        let delivered = state.captain?.completed(job.id) == 1
+        let plate = state.issuedPlate(edition)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(edition.title, systemImage: "seal.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(standing.builder.livery)
+                Spacer()
+                InstrumentLabel(plate != nil ? "Issued" : delivered ? "Earned" : invited ? "Private trial" : "At Trusted")
+            }
+            if let plate {
+                let name = state.player.ownedShips[plate.ship]?.displayName ?? "Traded"
+                Text("\(name) · \(plate.registration) · system mount prepared")
+                    .font(.callout.bold().monospacedDigit())
+                Text("The factory stripes and plate stay with this registration, including on resale.")
+            } else {
+                Text("One paid evaluation at Trusted, separate from the 20 standing loads. Choose one \(standing.builder.short) hull for permanent racing stripes and a numbered plate. We cover outstanding system rigging. Parts and utility work cost the usual rate. Claim before the last factory closes.")
+                if !yards.isEmpty {
+                    Text("Conversion yards · " + yards.map { catalog.portName($0) }.joined(separator: " · "))
+                        .font(.callout.weight(.semibold))
+                } else {
+                    Label("The last factory yard has closed. No new evaluations or conversions are available.", systemImage: "lock")
+                        .foregroundStyle(PortPalette.warning)
+                }
+                if delivered {
+                    candidates(edition, yards: yards)
+                } else if invited, !yards.isEmpty ||
+                            state.activeJourney?.manifest.contract?.commission == job.id {
+                    let quoted = quotes(for: job)
+                    ForEach(job.lanes) { lane in
+                        BuilderLaneRow(store: store, lane: lane, standing: standing, dock: dock, close: close,
+                                       quoted: quoted, compact: compact,
+                                       access: .of(lane, commission: job.id, state: state, catalog: catalog, dock: dock, quoted: quoted))
+                    }
+                    if let reason = BuilderLaneAccess.away(state: state, catalog: catalog, dock: dock) {
+                        Text(reason).foregroundStyle(PortPalette.brass)
+                    }
+                }
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(14)
+        .background(PortPalette.instrument, in: ClippedPlate(cut: 8))
+        .overlay { ClippedPlate(cut: 8).stroke(standing.builder.livery.opacity(0.55)) }
+        .accessibilityIdentifier("builders.evaluation." + standing.id)
+    }
+
+    @ViewBuilder private func candidates(_ edition: FactoryEdition, yards: [StationID]) -> some View {
+        let local = state.player.hangar.filter { ship in
+            guard let here = state.player.currentStation, yards.contains(here) else { return false }
+            return state.player.location(of: ship.id) == here && catalog.hulls[ship.hull]?.builder == edition.builder &&
+                ship.record.edition == nil
+        }
+        if local.isEmpty && !yards.isEmpty {
+            Text("Evaluation delivered. Visit a listed yard with your \(standing.builder.short) ship, boarded or parked there.")
+                .foregroundStyle(PortPalette.good)
+        }
+        ForEach(local, id: \.id) { ship in
+            if let model = catalog.hulls[ship.hull] {
+                let saving = model.rigging(for: ship).system
+                let confirming = pendingPlate == ship.id
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        ShipPortrait(finish: ShipFinish(model, ship: ship, previewEdition: edition), maxWidth: 240)
+                            .frame(width: 96, height: 56)
+                        VStack(alignment: .leading) {
+                            Text("\(ship.displayName) · \(model.displayName)").bold()
+                            Text(ship.registration).monospaced()
+                            Text(saving > 0 ? "System rigging covered · \(saving.credits)" : "No rigging due · finish only, no refund")
+                                .foregroundStyle(PortPalette.secondaryInk)
+                        }
+                    }
+                    if confirming {
+                        Text("Permanently assign \(edition.title) to \(ship.registration)? Selling it won’t restore your choice.")
+                            .foregroundStyle(PortPalette.keyLight)
+                        Button("Cancel") { pendingPlate = nil; plateError = nil }
+                            .buttonStyle(StationKeyStyle(expand: false))
+                    }
+                    Button(confirming ? "Confirm conversion · 0 cr" : "Choose \(ship.displayName)") {
+                        plateError = nil
+                        if confirming {
+                            if case .rejected(let error) = store.send(.convertEdition(edition, ship: ship.id)) {
+                                plateError = error.message
+                            }
+                            pendingPlate = nil
+                        } else {
+                            pendingPlate = ship.id
+                        }
+                    }
+                    .buttonStyle(StationKeyStyle(primary: confirming, expand: false))
+                    .accessibilityIdentifier("builders.convert." + ship.id.rawValue)
+                }
+            }
+        }
+        if let plateError { Text(plateError).foregroundStyle(PortPalette.warning) }
     }
 
     // Who, where and how well they know you.

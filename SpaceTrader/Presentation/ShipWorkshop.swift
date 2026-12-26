@@ -82,6 +82,7 @@ struct ShipWorkshop: View {
                 }
                 DockRule()
                 AccountLine("Registry", ship.registration)
+                if let edition = ship.record.edition { AccountLine("Factory plate", edition.title, color: PortPalette.keyLight) }
                 AccountLine("Paint", ship.livery.title)
                 AccountLine("Builder mount", ship.system.map { "\($0.spec.name) · \($0.spec.category)" } ?? "Factory")
                 AccountLine("Utility slot", ship.fitting?.title ?? "Empty")
@@ -177,6 +178,10 @@ struct ShipLogbook: View {
                     Text(ship.displayName).font(.title2.bold())
                     InstrumentLabel("\(hull.displayName)   /   \(ship.registration)")
                 }
+            }
+            if let edition = record.edition {
+                Label(edition.title + " · system mount prepared", systemImage: "seal.fill")
+                    .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
             }
             SectionLabel("Lifetime record", detail: ship.livery.title)
             HStack(spacing: 8) {

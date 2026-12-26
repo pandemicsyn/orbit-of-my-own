@@ -20,8 +20,8 @@ private extension MerchantRegistry {
     /// The same registry with the builder ladders swapped out.
     func replacingBuilders(_ builders: [BuilderRelationship] = [], milestones extra: [StoryMilestone] = [],
                            commissions jobs: [CommissionDefinition] = []) -> MerchantRegistry {
-        let moments = Set(self.builders.flatMap { $0.rungs.map(\.moment) })
-        let owned = Set(self.builders.flatMap { $0.rungs.map(\.commission) })
+        let moments = Set(self.builders.flatMap { $0.rungs.map(\.moment) } + self.builders.compactMap { $0.edition?.invitation })
+        let owned = Set(self.builders.flatMap { $0.rungs.map(\.commission) } + self.builders.compactMap { $0.edition?.commission })
         return MerchantRegistry(
             homes: homes, earth: earth, ceres: ceres, venus: venus, mail: mail, postcardPrompt: postcardPrompt,
             milestones: milestones.filter { !moments.contains($0.id) } + extra,
@@ -265,7 +265,17 @@ struct BuilderStandingTests {
         #expect(!game.state.systemSuppliers(of: .relay, for: model, catalog: game.catalog).contains(mars))
 
         let closure = try #require(change.closure)
-        game.state.currentTime = closure
+        game.state.currentTime = closure.addingDays(-1)
+        game.state.player.currentStation = mars
+        game.state.board = .posted(for: game.state, catalog: game.catalog)
+        let posted = game.state.board
+        let trial = try #require(posted.offers.first { $0.commission == FactoryEdition.loadstar.commission })
+        #expect(throws: CommandRejection.self) {
+            try game.state.checkReservation(trial, at: closure, catalog: game.catalog)
+        }
+        try game.state.advanceDock(to: closure, catalog: game.catalog)
+        #expect(game.state.board.offers == posted.offers.filter { $0.id != trial.id })
+        #expect(game.state.editionYards(.loadstar, catalog: game.catalog).isEmpty)
         #expect(game.state.privilegedYards(for: .relay, catalog: game.catalog).isEmpty)
         #expect(game.state.systemSuppliers(of: .relay, for: model, catalog: game.catalog) ==
             game.catalog.suppliers(of: .relay, for: model, on: closure))
@@ -353,6 +363,124 @@ struct BuilderStandingTests {
                 #expect(!public_.contains { $0 == (lane.destination, lane.commodity) }, "\(lane.id.rawValue) shares a buyer")
             }
         }
+    }
+
+    @Test func trustedSaveReceivesEachInvitationOnceWithoutRepricingTheBoard() throws {
+        var game = try OrderTestRun(origin: .ownName)
+        let registry = try #require(game.catalog.registry)
+        let editions = registry.builders.compactMap(\.edition)
+        let earlier = registry.builders.map {
+            BuilderRelationship($0.builder, contact: $0.contact, introduction: $0.introduction, rungs: $0.rungs)
+        }
+        let moments = earlier.flatMap { $0.rungs.map(\.moment) }
+        let work = earlier.flatMap { $0.rungs.map(\.commission) }
+        game.catalog.registry = registry.replacingBuilders(earlier,
+            milestones: registry.milestones.filter { moments.contains($0.id) },
+            commissions: registry.commissions.filter { work.contains($0.id) })
+        try game.promoteAll(to: 2)
+        game.state.ledger.completedJobs = try #require(game.state.captain?.lifetimeJobs)
+        game.state.board = .posted(for: game.state, catalog: game.catalog)
+        let before = game.state
+        game.catalog.registry = registry
+        game.state = try game.sleep(0).state
+        for edition in editions {
+            #expect(before.captain?.received(edition.invitation) == false)
+            #expect(game.state.captain?.received(edition.invitation) == true)
+        }
+        #expect(game.state.board == before.board && game.state.player == before.player)
+        #expect(try game.sleep(0).state == game.state)
+    }
+
+    @Test func evaluationOffersArePrivateAndReachableAtTrusted() throws {
+        for level in [1, 2] {
+            var game = try OrderTestRun(origin: .ownName)
+            try game.promoteAll(to: level)
+            let registry = try #require(game.catalog.registry)
+            for relation in registry.builders {
+                let edition = try #require(relation.edition)
+                let job = try #require(registry.commission(edition.commission))
+                let lane = try #require(job.lanes.first)
+                game.state.player.currentStation = lane.origin
+                game.state.player.credits = 20_000
+                game.state.board = .posted(for: game.state, catalog: game.catalog)
+                let offers = game.state.board.offers.filter { $0.commission == job.id }
+                #expect(offers.count == (level == 2 ? 1 : 0))
+                if level == 2 {
+                    let offer = try #require(offers.first)
+                    #expect(offer.premiums.isEmpty && offer.lane.payment > 0)
+                    #expect(!LoadScope.ordinary(offer, catalog: game.catalog))
+                    let planned = [ShipHullID.pipit, .cicada, .petrel].contains { hull in
+                        var probe = game.state
+                        probe.player.ownedShips[game.ship] = game.catalog.hulls[hull]?.stockShip(id: game.ship, serial: 1)
+                        let desk = FreightDesk(state: probe, catalog: game.catalog, planner: planner,
+                                               windows: false, profiles: [.economy])
+                        return desk.jobs.first { $0.offer.id == offer.id }?.best != nil
+                    }
+                    #expect(planned, "\(edition)")
+                    #expect(game.state.builderStanding(for: relation.builder, in: game.catalog)?.remaining == 20)
+                }
+            }
+        }
+    }
+
+    @Test func evaluationAndNumberedConversionSurviveTradeAndBuyback() throws {
+        var game = try OrderTestRun(origin: .ownName)
+        try game.flyFirstDispatch()
+        // Supply past work and its cash as in the standing fixtures above.
+        try game.promoteAll(to: 2)
+        try game.credit(try #require(game.catalog.freightLanes.first { $0.destination == mars && $0.commodity == water }))
+        game.state.ledger.completedJobs = try #require(game.state.captain?.lifetimeJobs)
+        game.state.ledger.cash.deliveries += 100_000
+        game.state.player.credits += 100_000
+        game.state.board = .posted(for: game.state, catalog: game.catalog)
+        try game.send(.purchase(try game.state.purchaseQuote(for: mule, catalog: game.catalog)))
+        let id = game.ship
+        let edition = FactoryEdition.loadstar
+        game.reject(.convertEdition(edition, ship: id))
+        try game.fly(edition.commission)
+        #expect((game.state.ledger.latest?.deliveryPayment ?? 0) >= 2_180)
+        #expect(game.state.captain?.completed(edition.commission) == 1)
+        #expect(game.state.builderStanding(for: .meridian, in: game.catalog)?.remaining == 20)
+        #expect(game.state.issuedPlate(edition) == nil)
+        var away = game
+        away.state.player.currentStation = mercury
+        away.reject(.convertEdition(edition, ship: id))
+        var wrongMake = game
+        try wrongMake.send(.purchase(try wrongMake.state.purchaseQuote(for: .pipit, catalog: game.catalog)))
+        wrongMake.reject(.convertEdition(edition, ship: wrongMake.ship))
+        try wrongMake.send(.convertEdition(edition, ship: id)) // A local parked Mule is eligible.
+        #expect(wrongMake.state.player.boardedShip?.record.edition == nil)
+        let stale = try game.state.systemQuote(.relay, for: id, catalog: game.catalog)
+        #expect(stale.rigging == 1_600)
+        try game.send(.convertEdition(edition, ship: id))
+        game.reject(.install(stale))
+        let fresh = try game.state.systemQuote(.relay, for: id, catalog: game.catalog)
+        #expect(fresh.rigging == 0 && fresh.cost == stale.cost - 1_600)
+        #expect(fresh.ship.record.edition == edition)
+        var forged = game
+        forged.state.captain?.plates = nil
+        #expect(throws: OfflineReconciliationError.self) { try forged.sleep(0) }
+        try game.send(.install(fresh))
+        try game.send(.install(try game.state.systemQuote(nil, for: id, catalog: game.catalog)))
+        try game.send(.customize(ship: id, name: "Freight Star", livery: .solar))
+        try game.send(.purchase(try game.state.purchaseQuote(for: .cicada, trading: id, catalog: game.catalog)))
+        game.state = try game.sleep(0).state
+        game.reject(.convertEdition(edition, ship: game.ship))
+        #expect(game.state.player.boardedShip?.record.edition == nil)
+        var cleared = game
+        cleared.state.shipExchange?.tradeIns = [:]
+        cleared.state = try cleared.sleep(0).state
+        cleared.reject(.convertEdition(edition, ship: cleared.ship))
+        let listing = try game.state.purchaseQuote(listing: id, catalog: game.catalog)
+        #expect(listing.ship.record.edition == edition)
+        try game.send(.purchase(listing))
+        game.state = try game.sleep(0).state
+        let restored = try #require(game.state.player.boardedShip)
+        #expect(restored.id == id && restored.livery == .solar && restored.record.edition == edition)
+        #expect(game.state.issuedPlate(edition)?.registration == restored.registration)
+        #expect(try game.state.systemQuote(.relay, for: id, catalog: game.catalog).cost == 0)
+        let registry = try #require(game.catalog.registry)
+        #expect(game.state.captain?.available(edition.commission, in: registry) == false)
     }
 
     @Test func everyBuilderLaneHasAPlanFromItsOrigin() throws {

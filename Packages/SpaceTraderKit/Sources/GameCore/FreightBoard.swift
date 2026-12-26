@@ -244,6 +244,7 @@ public struct FreightBoard: Codable, Equatable, Sendable {
             // Private buyers fund their own orders. Each quote expires on a
             // normal board refresh. Taking either load uses one allocation.
             for job in registry.commissions where job.available(to: captain) {
+                if catalog.evaluationClosed(job.id, on: state.currentTime) { continue }
                 for lane in job.lanes where lane.origin == port {
                     guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
                           let source = try? state.pricing(at: port, for: lane.commodity, catalog: catalog),
@@ -329,6 +330,7 @@ extension GameState {
         }
         if let job = offer.commission {
             guard let registry = catalog.registry, captain?.available(job, in: registry) == true,
+                  !catalog.evaluationClosed(job, on: departure),
                   !liveEvents.contains(where: { $0.suspends(offer.lane, at: departure) }) else {
                 throw CommandRejection(.offerUnavailable, "This private commission is no longer available.")
             }

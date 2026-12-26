@@ -137,6 +137,9 @@ extension GameState {
         if !catalog.settlements.isEmpty {
             latest.offers.removeAll { settlementWithdrawal($0.lane, catalog: catalog) != nil }
         }
+        latest.offers.removeAll { offer in
+            offer.commission.map { catalog.evaluationClosed($0, on: currentTime) } ?? false
+        }
         if world != nil { latest.refreshCalls(in: self) }
         board = latest
     }

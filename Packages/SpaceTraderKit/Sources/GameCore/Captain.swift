@@ -97,6 +97,7 @@ public struct CaptainEntry: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct CaptainRecord: Codable, Equatable, Sendable {
+    var plates: [FactoryPlate]?
     var models: SnapshotValue<ModelBook>?
     public let license: CaptainLicense
     public let issued: GameTime
@@ -276,6 +277,7 @@ extension GameState {
     /// simulation fixtures separate, even on an immediate relaunch.
     package func checkCaptain(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "The merchant license and its account history disagree.")
+        guard validPlates(in: catalog) else { throw invalid }
         guard let registry = catalog.registry else {
             if captain != nil { throw invalid }
             return

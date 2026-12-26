@@ -47,28 +47,28 @@ extension ShippingNetwork {
     var builderRelationships: [BuilderRelationship] {
         [
             BuilderRelationship(.kite, contact: .init(key: "kite", name: "Nia Sato", role: "Dispatch chief", office: earth),
-                introduction: "Complete a delivery and visit Earth-Luna Gateway.", rungs: [
+                introduction: "Complete a delivery and visit Earth-Luna Gateway.", edition: .slipstream, rungs: [
                     .init("Introduced", moment: .kiteIntroduction, commission: .kiteYardPost),
                     .init("Known", moment: .kiteKnown, commission: .kiteSprintSpares, yards: [mars]),
                     .init("Trusted", moment: BuilderPrivilege.mailRate.moment, commission: .kiteDispatch,
                           yards: [venus], privilege: .mailRate),
                 ]),
             BuilderRelationship(.meridian, contact: .init(key: "meridian", name: "Bram Okeke", role: "Dealer", office: mars),
-                introduction: "Complete two deliveries to Mars Arcadia Exchange.", rungs: [
+                introduction: "Complete two deliveries to Mars Arcadia Exchange.", edition: .loadstar, rungs: [
                     .init("Introduced", moment: .meridianIntroduction, commission: .meridianLotStores),
                     .init("Known", moment: .meridianKnown, commission: .meridianDemonstrators, yards: [vesta]),
                     .init("Trusted", moment: BuilderPrivilege.hullRate.moment, commission: .meridianAccount,
                           yards: [callisto], privilege: .hullRate),
                 ]),
             BuilderRelationship(.caldera, contact: .init(key: "caldera", name: "Darya Volkov", role: "Rigging forewoman", office: mercury),
-                introduction: "Visit Mercury Helios Forge, or complete three deliveries to one port.", rungs: [
+                introduction: "Visit Mercury Helios Forge, or complete three deliveries to one port.", edition: .anvil, rungs: [
                     .init("Introduced", moment: .calderaIntroduction, commission: .calderaTackle),
                     .init("Known", moment: .calderaKnown, commission: .calderaCastings, yards: [earth]),
                     .init("Trusted", moment: BuilderPrivilege.partsRate.moment, commission: .calderaAccount,
                           yards: [vesta], privilege: .partsRate),
                 ]),
             BuilderRelationship(.pelagic, contact: .init(key: "pelagic", name: "Sol Almeida", role: "Thermal engineer", office: venus),
-                introduction: "Visit Venus Aerostat Exchange or Callisto Freeport.", rungs: [
+                introduction: "Visit Venus Aerostat Exchange or Callisto Freeport.", edition: .thermocline, rungs: [
                     .init("Introduced", moment: .pelagicIntroduction, commission: .pelagicSamples),
                     .init("Known", moment: .pelagicKnown, commission: .pelagicLoopCells, yards: [ceres]),
                     .init("Trusted", moment: .pelagicTrusted, commission: .pelagicAccount, yards: [mars]),
@@ -115,6 +115,18 @@ extension ShippingNetwork {
             .init(.pelagicTrusted, when: .completed(.pelagicLoopCells), authorityAt: venus,
                   message: .init("Sol Almeida · Pelagic Orbital", "Bench access",
                                  "The loop is cold and stable. Arcadia will fit our parts on your Pelagic hulls, and I’ve opened a thermal account in your name. Bring whatever the bench needs.")),
+            .init(FactoryEdition.slipstream.invitation, when: .received(BuilderPrivilege.mailRate.moment), authorityAt: earth,
+                  message: .init("Nia Sato", "Slipstream bag test",
+                                 "The new dispatch sleeve has a telltale under each clasp. Take five sealed bags from Earth-Luna to Arcadia. Leave the tabs intact so our crew can count false releases after docking. While our yards are open, take this paid run in Jobs and claim one numbered finish under Shipbuilders.")),
+            .init(FactoryEdition.loadstar.invitation, when: .received(BuilderPrivilege.hullRate.moment), authorityAt: mars,
+                  message: .init("Bram Okeke", "Loadstar cradle test",
+                                 "The slides in our new cargo cradle creep under thrust. Take three machinery cases from Arcadia to Mining One. The receiving crew will gauge the witness marks before they lift the cases out. While our yards are open, take this paid run in Jobs and claim one numbered finish under Shipbuilders.")),
+            .init(FactoryEdition.anvil.invitation, when: .received(BuilderPrivilege.partsRate.moment), authorityAt: mercury,
+                  message: .init("Darya Volkov", "Anvil sling test",
+                                 "We stitched a second strain thread into our ore slings. Haul fourteen units of ore from Mining One to Arcadia. The lift crew there will cut both threads out for the tensile bench. While our yards are open, take this paid run in Jobs and claim one numbered finish under Shipbuilders.")),
+            .init(FactoryEdition.thermocline.invitation, when: .received(.pelagicTrusted), authorityAt: venus,
+                  message: .init("Sol Almeida", "Thermocline jacket test",
+                                 "Our new tank jacket has a strip of melt beads along the seam. Take six units of water from Arcadia to Venus. I’ll read the strip at unloading to see where the heat got through. While our yards are open, take this paid run in Jobs and claim one numbered finish under Shipbuilders.")),
         ]
     }
 
@@ -171,6 +183,18 @@ extension ShippingNetwork {
                 builderLane("Pelagic heat exchangers", "pelagic.account.exchangers", venus, mercury, machinery, 2, 1_450, 116, 64, 170, 40, 340),
                 builderLane("Pelagic radiator billets", "pelagic.account.billets", ceres, venus, ore, 14, 1_750, 260, 180, 200, 140, 400),
                 builderLane("Pelagic billet train", "pelagic.account.train", ceres, venus, ore, 22, 2_550, 260, 180, 260, 140, 500),
+            ]),
+            .init(FactoryEdition.slipstream.commission, sender: "Nia Sato", unlockedBy: FactoryEdition.slipstream.invitation, lanes: [
+                builderLane("Slipstream bag test", "evaluation.slipstream.flight", earth, mars, mail, 5, 1_560, 145, 80, 180, 45, 360),
+            ]),
+            .init(FactoryEdition.loadstar.commission, sender: "Bram Okeke", unlockedBy: FactoryEdition.loadstar.invitation, lanes: [
+                builderLane("Loadstar cradle test", "evaluation.loadstar.flight", mars, ceres, machinery, 3, 2_180, 230, 145, 240, 90, 480),
+            ]),
+            .init(FactoryEdition.anvil.commission, sender: "Darya Volkov", unlockedBy: FactoryEdition.anvil.invitation, lanes: [
+                builderLane("Anvil sling test", "evaluation.anvil.flight", ceres, mars, ore, 14, 1_940, 226, 150, 200, 106, 400),
+            ]),
+            .init(FactoryEdition.thermocline.commission, sender: "Sol Almeida", unlockedBy: FactoryEdition.thermocline.invitation, lanes: [
+                builderLane("Thermocline jacket test", "evaluation.thermocline.flight", mars, venus, water, 6, 1_720, 250, 170, 210, 120, 420),
             ]),
         ]
     }

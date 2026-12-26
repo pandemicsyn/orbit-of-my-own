@@ -37,6 +37,7 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]?, after: Int?)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
+    case convertEdition(FactoryEdition, ship: ShipID)
     case customize(ship: ShipID, name: String, livery: ShipLivery)
     /// Re-quoted with `GameState.serviceQuote(for:catalog:)`.
     case service(ship: ShipID)
@@ -103,6 +104,7 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
         case .sponsoredDeparture: "sponsoredDeparture"
         case .sellArrivalCargo: "sellArrivalCargo"
         case .surrender: "surrender"
+        case .convertEdition: "convertEdition"
         case .customize: "customize"
         case .service: "service"
         case .install: "install"
@@ -162,6 +164,7 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
         case .sellArrivalCargo(let journey, let bids, let after): self = .sellArrivalCargo(journey: journey, bids: bids, after: after)
         case .surrender(let commodity, let quantity, let station, let ship):
             self = .surrender(commodity: commodity, quantity: quantity, station: station, ship: ship)
+        case .convertEdition(let edition, let ship): self = .convertEdition(edition, ship: ship)
         case .customize(let ship, let name, let livery): self = .customize(ship: ship, name: name, livery: livery)
         case .service(let quote): self = .service(ship: quote.ship.id)
         case .install(let quote): self = .install(ship: quote.ship.id, fit: quote.fit)
@@ -217,6 +220,7 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
         case .sellArrivalCargo(let journey, let bids, let after): .sellArrivalCargo(journey: journey, bids: bids, after: after)
         case .surrender(let commodity, let quantity, let station, let ship):
             .surrender(commodity: commodity, quantity: quantity, station: station, ship: ship)
+        case .convertEdition(let edition, let ship): .convertEdition(edition, ship: ship)
         case .customize(let ship, let name, let livery): .customize(ship: ship, name: name, livery: livery)
         case .service(let ship): .service(try state.serviceQuote(for: ship, catalog: catalog))
         case .install(let ship, let fit): .install(try state.outfitQuote(fit, for: ship, catalog: catalog))

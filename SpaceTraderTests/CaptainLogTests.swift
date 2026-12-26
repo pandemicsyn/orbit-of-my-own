@@ -328,6 +328,9 @@ struct CaptainLogTests {
         #expect(author(.helpedFamily)?.key == .builtIn("kit"))
         #expect(author(.vale)?.portrait == "character.ceres.trade-authority")
         for yard in registry.builders {
+            let edition = try #require(yard.edition)
+            #expect(author(edition.invitation)?.key == .builtIn("builder." + yard.contact.key))
+            #expect(LogCast.builder(of: edition.commission, registry: registry)?.id == yard.id)
             for rung in yard.rungs {
                 let who = try #require(author(rung.moment), "\(rung.moment.rawValue)")
                 #expect(who.key == .builtIn("builder." + yard.contact.key) && who.name == yard.contact.name)
