@@ -123,6 +123,7 @@ private extension OrderTestRun {
 
     var mail: [PersonalMailItem] { state.unreadPersonalMail }
     var flagged: Bool { state.captain?.hasMail == true }
+    var personalUnread: Int { state.captain?.unreadPersonalLetters ?? 0 }
     var family: CampaignRun? { state.personalRun("family") }
 }
 
@@ -195,7 +196,7 @@ struct PersonalMailTests {
         try background.send(.readCaptainLog)
         try background.mailReload()
         try background.mailReload(days: 400)
-        #expect(!background.flagged && background.mail.isEmpty, "A settled story stays read.")
+        #expect(background.personalUnread == 0 && background.mail.isEmpty, "A settled story stays read.")
     }
 
     @Test func aDeclineIsTheCaptainsOwnAnswerAndStaysRead() throws {
@@ -205,7 +206,8 @@ struct PersonalMailTests {
         #expect(run.family?.ending(in: run.catalog) == "own-way")
         #expect(!run.flagged && run.mail.isEmpty)
         try run.mailReload(days: 30)
-        #expect(!run.flagged)
+        // Ordinary letters can arrive while away. None of them is personal.
+        #expect(run.personalUnread == 0 && run.mail.isEmpty)
 
         // Answering a request anywhere, such as the Inbox, means it was read,
         // without opening the log or touching the ordinary letters.

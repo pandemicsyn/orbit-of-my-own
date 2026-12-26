@@ -54,7 +54,9 @@ private extension OrderTestRun {
         run.topUp()
         try run.send(.signAndDepart(offer: opening.id, burnProfile: .economy, ship: run.ship))
         try run.send(.advanceTime(to: #require(run.state.activeJourney?.arrivesAt)))
-        let threshold = try #require(run.catalog.personalCampaign(for: origin)?.when?.paidTrips)
+        // An origin without a life (the dockworker control) runs to the belt
+        // life's verified gate, so both careers hold the same paid history.
+        let threshold = try #require((run.catalog.personalCampaign(for: origin) ?? run.catalog.personalCampaign(for: .beltRat))?.when?.paidTrips)
         while run.state.ledger.paidTrips < threshold {
             try run.spotTrip(to: run.state.player.currentStation == ceresPort ? marsPort : ceresPort)
         }

@@ -136,6 +136,19 @@ public extension GameState {
 }
 
 extension GameState {
+    /// Any trace of the personal edition. A career saved before it shipped
+    /// can hold none, so an unstamped save showing one lost its stamp and
+    /// must not have its letters sent, and their jobs paid, a second time.
+    var carriesPersonalMail: Bool {
+        let prefix = "campaign.\(CaptainLives.namespace)_"
+        func personal(_ offer: FreightOffer?) -> Bool { offer?.lane.id.rawValue.hasPrefix(prefix) == true }
+        return campaigns.contains { $0.source.isPersonal } || captain?.personalMail != nil
+            || captain?.work.keys.contains { $0.rawValue.hasPrefix(prefix) } == true
+            || ledger.voyages.contains { personal($0.manifest.contract) }
+            || personal(activeJourney?.manifest.contract)
+            || board.offers.contains { personal($0) }
+    }
+
     /// The arc's authored `when`, for a licensed captain. Nothing else.
     func qualifiesForPersonalMail(_ arc: Campaign, catalog: GameCatalog) -> Bool {
         captain != nil && qualifies(for: arc, namespace: CaptainLives.namespace, catalog: catalog)
