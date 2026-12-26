@@ -95,12 +95,17 @@ struct CaptainLogTests {
             let item = CommodityID(rawValue: from == ceres ? "commodity.ore" : "commodity.machinery")
             try refuel(store, ship: ship)
             try #require(store.send(.buy(commodity: item, quantity: 3, station: from, ship: ship)).wasAccepted)
+            // A small tank waits for a closer approach rather than buying range.
+            var refusal: CommandResult?
             for _ in 0..<240 where store.state.activeJourney == nil {
-                if !store.send(.depart(destination: to, burnProfile: .economy, ship: ship)).wasAccepted {
+                let result = store.send(.depart(destination: to, burnProfile: .economy, ship: ship))
+                if !result.wasAccepted {
+                    refusal = result
                     let tomorrow = GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 86_400)
                     try #require(store.send(.advanceTime(to: tomorrow)).wasAccepted)
                 }
             }
+            try #require(store.state.activeJourney != nil, "No departure to \(to.rawValue): \(String(describing: refusal))")
             try arrive(store)
             try #require(store.send(.sell(commodity: item, quantity: 3, station: to, ship: ship)).wasAccepted)
         }
@@ -235,8 +240,25 @@ struct CaptainLogTests {
         let window = try host(store, registry: registry, desk: .mail)
         #expect(store.state.captain?.hasMail == false && store.state.unreadPersonalMail.isEmpty)
         let family = try #require(store.state.personalRun("family"))
-        let card = element("captain.request.\(family.id)/\(try #require(family.active).id)", in: window.contentView!)
-        #expect(card != nil)
+        let visit = try #require(family.active)
+        let card = try #require(element("captain.request.\(family.id)/\(visit.id)", in: window.contentView!))
+        #expect(find("captain.new", in: card) != nil, "The personal request is tagged NEW")
+
+        // The deadline passes with the log open on another desk: the reply
+        // lights the Mail key and waits there unread until Mail shows it.
+        let root = try #require(window.contentView)
+        try #require(element("captain.tab.standing", in: root)).map { perform($0, "accessibilityPerformPress") }
+        settle(root)
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: visit.deadline.elapsedSeconds + 86_400))).wasAccepted)
+        settle(root)
+        let after = try #require(store.state.personalRun("family"))
+        try #require(after.visits.first { $0.id == visit.id }?.decision?.reason == .missed)
+        #expect(store.state.captain?.hasMail == true, "A reply on another desk stays unread")
+        try #require(element("captain.tab.mail", in: root)).map { perform($0, "accessibilityPerformPress") }
+        settle(root)
+        #expect(store.state.captain?.hasMail == false, "Showing Mail reads it")
+        let history = try #require(element("captain.history.\(family.id)/\(visit.id)", in: root))
+        #expect(find("captain.new", in: history) != nil, "The reply keeps its NEW tag while the log is open")
         close(window)
     }
 
@@ -277,6 +299,16 @@ struct CaptainLogTests {
         #expect(card.memories.contains { $0.id == "moment.licensed" && $0.at == store.state.captain?.issued })
         #expect(card.pack == nil && card.portrait == ContactID(rawValue: id).correspondent?.portrait.rawValue)
         #expect(people.people.allSatisfy { !$0.isGuest })
+    }
+
+    /// The earlier licenses' first letters are signed by desks, not people.
+    @Test(arguments: [CaptainOrigin.courier, .dockworker, .corporate])
+    func anEarlierLicenseHearsFromADeskNotACorrespondent(_ origin: CaptainOrigin) throws {
+        let store = try signed(origin)
+        let record = try #require(store.state.captain)
+        let registry = try #require(store.catalog.registry)
+        #expect(LogCast.author(of: .licensed, record: record, registry: registry, catalog: store.catalog) == nil)
+        #expect(try cast(store).people.allSatisfy { !$0.memories.contains { $0.id == "moment.licensed" } })
     }
 
     @Test
@@ -358,7 +390,9 @@ struct CaptainLogTests {
         try snapshot(root, "log-lives-1140x780")
         let before = store.state
         for id in ["captain.panel", "captain.close", "captain.title", "captain.request.\(family.id)/\(visit.id)",
-                   "captain.open.\(family.id)", "captain.request.closes", "captain.request.tip"]
+                   "captain.open.\(family.id)", "captain.request.closes.\(family.id)/\(visit.id)"]
+            + (visit.offers.contains { $0.origin != store.state.player.currentStation }
+                ? ["captain.request.tip.\(family.id)/\(visit.id)"] : [])
             + CaptainLogDesk.allCases.map({ "captain.tab." + $0.rawValue })
             + visit.offers.map({ "captain.bid." + $0.id }) {
             #expect(element(id, in: root) != nil, "\(id) is reachable")
@@ -432,7 +466,8 @@ struct CaptainLogTests {
     }
 
     /// Turn on the accessibility tree as an assistive client does, for the
-    /// length of `body`.
+    /// length of `body`. SwiftUI builds it only on request; this is the same
+    /// legacy attribute ConsoleControlTests sets, reached by selector.
     private func assistive<T>(_ body: () throws -> T) rethrows -> T {
         let enhanced = "AXEnhancedUserInterface" as NSString
         let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?

@@ -10,7 +10,7 @@ struct CaptainOpener: Sendable {
 extension EnvironmentValues {
     @Entry var openCaptain = CaptainOpener { _ in }
     /// Set by the shipbuilders feature to fill the log's Shipbuilders desk.
-    /// Without it the desk shows builder letters and private commissions.
+    /// Without it the desk lists builder contacts and their commissions.
     @Entry var shipbuildersDesk: ShipbuildersDesk? = nil
 }
 
@@ -153,6 +153,8 @@ struct CaptainLog: View {
     /// Personal campaign letters, taken before reading clears them, so the
     /// right request or reply stays tagged NEW while the log is open.
     @State private var fresh: Set<PersonalMailItem>
+    /// The license these tags belong to. Another career starts afresh.
+    @State private var career: CaptainLicense
 
     init(store: GameStore, record: CaptainRecord, registry: MerchantRegistry, dock: Dock? = nil,
          desk: CaptainLogDesk = .mail, close: @escaping () -> Void) {
@@ -164,6 +166,7 @@ struct CaptainLog: View {
         _desk = State(initialValue: desk)
         _unread = State(initialValue: Self.unseen(record))
         _fresh = State(initialValue: Set(store.state.unreadPersonalMail))
+        _career = State(initialValue: record.license)
     }
 
     /// The captain's own postcard is never news to them.
@@ -174,8 +177,18 @@ struct CaptainLog: View {
     private var catalog: GameCatalog { store.catalog }
     private var state: GameState { store.state }
     private var license: CaptainLicense { record.license }
-    /// Changes whenever a letter arrives, wherever the log is showing.
-    private var arrivals: [Int] { [record.log.count, record.unreadPersonalLetters] }
+    /// Changes whenever a letter arrives or the career changes, wherever
+    /// the log is showing. One key, so a new career is reset before its
+    /// mail is tagged and read.
+    private var arrivals: Arrivals {
+        Arrivals(license: license, log: record.log.count, mail: state.unreadPersonalMail)
+    }
+
+    private struct Arrivals: Equatable {
+        let license: CaptainLicense
+        let log: Int
+        let mail: [PersonalMailItem]
+    }
 
     var body: some View {
         let cast = CaptainLogPeople(state: state, catalog: catalog, record: record, registry: registry)
@@ -215,16 +228,19 @@ struct CaptainLog: View {
                 .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         .onAppear(perform: absorb)
-        .onChange(of: arrivals) { absorb() }
-        .onChange(of: desk) { absorb() }
-        .onChange(of: license) {
-            // Another career in the same window: its own unread letters.
-            person = nil
-            desk = .mail
-            unread = Self.unseen(record)
-            fresh = Set(state.unreadPersonalMail)
+        .onChange(of: arrivals) {
+            if license != career {
+                // Another career in the same window: its own unread letters,
+                // tagged by absorb before anything marks them read.
+                career = license
+                person = nil
+                unread = []
+                fresh = []
+                desk = .mail
+            }
             absorb()
         }
+        .onChange(of: desk) { absorb() }
         // Contain, so the close key, tabs and actions keep their own IDs.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("captain.panel")
@@ -459,7 +475,8 @@ struct CaptainLog: View {
                               fresh: unread.contains(entry.id), dock: dock, close: close, meet: meet)
                 case .dispatch(let run, let visit):
                     LogDispatch(store: store, run: run, visit: visit, cast: cast,
-                                fresh: fresh.isNew(visit, in: run), dock: dock, close: close, meet: meet)
+                                fresh: fresh.isNew(visit, in: run), reply: fresh.isNew(.reply, of: visit, in: run),
+                                dock: dock, close: close, meet: meet)
                 }
                 DockRule()
             }
@@ -738,8 +755,9 @@ enum LogDate {
     }
 }
 
-/// Posted terms, without guessing at fuel or flight costs: the gross pay
-/// and the most a fast delivery adds.
+/// A lane's terms, without guessing at fuel or flight costs: the gross pay
+/// and the most a fast delivery adds. Pass the posted offer's lane where
+/// there is one, so personal rates are included.
 enum LogPay {
     static func gross(_ lane: FreightLane) -> String { lane.payment.credits }
 
@@ -765,6 +783,7 @@ private struct NewTag: View {
             .padding(.horizontal, 5).padding(.vertical, 1)
             .foregroundStyle(PortPalette.actionInk).background(PortPalette.keyLight, in: Capsule())
             .accessibilityLabel(label)
+            .accessibilityIdentifier("captain.new")
     }
 }
 
@@ -960,6 +979,7 @@ private struct LogDispatch: View {
     let visit: CampaignRun.Visit
     let cast: CaptainLogPeople
     let fresh: Bool
+    let reply: Bool
     let dock: Dock?
     let close: () -> Void
     let meet: (LogPerson.Key) -> Void
@@ -978,7 +998,7 @@ private struct LogDispatch: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 7) {
                             Text(arc.title).font(.system(size: 17, weight: .bold))
-                            if fresh { NewTag(label: "New reply") }
+                            if fresh { NewTag(label: reply ? "New reply" : "New letter") }
                         }
                         Text(card?.signature ?? step.sender)
                             .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
@@ -1059,7 +1079,7 @@ struct LogRequestCard: View {
             if ask.bids.count > 1 && ask.needsAnswer {
                 Label("Deliver one bid and the other closes.", systemImage: "arrow.triangle.branch")
                     .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                    .accessibilityIdentifier("captain.request.closes")
+                    .accessibilityIdentifier("captain.request.closes." + ask.id)
             }
             if let warning = ask.warning, ask.needsAnswer {
                 Text(warning).font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
@@ -1115,7 +1135,7 @@ struct LogRequestCard: View {
             Label(text, systemImage: ask.lapsed ? "clock.badge.xmark" : "clock")
                 .font(.callout.monospacedDigit().bold())
                 .foregroundStyle(ask.lapsed ? PortPalette.warning : left < 7 * 86_400 ? PortPalette.keyLight : PortPalette.ink)
-                .accessibilityIdentifier("captain.request.due")
+                .accessibilityIdentifier("captain.request.due." + ask.id)
         }
     }
 
@@ -1176,6 +1196,9 @@ struct LogRequestCard: View {
     @ViewBuilder private func pickup(_ offer: FreightOffer, aboard: Bool) -> some View {
         if aboard {
             Label("Aboard", systemImage: "shippingbox.fill").font(.caption.bold()).foregroundStyle(PortPalette.good)
+        } else if !ask.needsAnswer {
+            // Signed or lapsed: the other bid is no longer the captain's to load.
+            EmptyView()
         } else if local(offer) {
             Label("Loads here", systemImage: "mappin.and.ellipse").font(.caption.bold()).foregroundStyle(PortPalette.good)
         } else {
@@ -1190,7 +1213,7 @@ struct LogRequestCard: View {
                 Label("Pickup flight costs extra. Look for a paying load on the way.", systemImage: "lightbulb")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("captain.request.tip")
+                    .accessibilityIdentifier("captain.request.tip." + ask.id)
             }
             if case .campaign(let id, _) = ask.source, let run = state.correspondence.first(where: { $0.id == id }) {
                 HStack(spacing: 10) {
@@ -1201,7 +1224,8 @@ struct LogRequestCard: View {
                         Label(ask.offers.count > 1 ? "Compare bids in Inbox" : "Open in Inbox", systemImage: "tray.full")
                     }
                     .buttonStyle(StationKeyStyle(primary: !ask.offers.contains(where: local), expand: false))
-                    .help("System Wire → Inbox estimates both flights’ net and can plot a course to the pickup. Nothing is signed or booked.")
+                    .help(dock == nil ? "Read and compare the bids in System Wire → Inbox. Nothing is signed or booked."
+                                      : "System Wire → Inbox estimates both flights’ net and can plot a course to the pickup. Nothing is signed or booked.")
                     .accessibilityIdentifier("captain.open.\(run.id)")
                     Text(hint).font(.caption).foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1212,7 +1236,9 @@ struct LogRequestCard: View {
 
     private var hint: String {
         let remote = ask.offers.contains { !local($0) }
-        let inbox = remote ? "The Inbox estimates both flights and can plot the pickup." : "Decline from the Inbox."
+        // Flight estimates and the pickup plot need a ship at a berth.
+        let inbox = dock == nil ? "The Inbox estimates flights once you’re docked with a ship."
+            : remote ? "The Inbox estimates both flights and can plot the pickup." : "Decline from the Inbox."
         if let flight = state.activeJourney {
             return "In flight to \(catalog.portName(flight.destination)). " + inbox
         }
@@ -1250,12 +1276,17 @@ struct LogCommissionLine: View {
                         }
                     }
                     .lineLimit(1)
-                    ForEach(job.lanes, id: \.id) { lane in
+                    ForEach(job.lanes, id: \.id) { base in
+                        // The posted offer carries any personal rate; until
+                        // one is posted, the catalog's base pay is shown as such.
+                        let posted = store.state.board.offers.first { $0.commission == job.id && $0.lane.id == base.id }?.lane
+                        let lane = posted ?? base
                         HStack(spacing: 8) {
                             Text(LogPay.route(lane, catalog: catalog) + "  ·  " + LogPay.cargo(lane, catalog: catalog))
                                 .font(.callout).lineLimit(1).minimumScaleFactor(0.85)
                             Spacer(minLength: 4)
-                            Text(LogPay.gross(lane)).font(.callout.monospacedDigit().bold())
+                            Text(LogPay.gross(lane) + (posted == nil ? " base" : ""))
+                                .font(.callout.monospacedDigit().bold())
                             if let bonus = LogPay.bonus(lane) {
                                 Text(bonus).font(.caption.monospacedDigit().bold()).foregroundStyle(PortPalette.good)
                             }
