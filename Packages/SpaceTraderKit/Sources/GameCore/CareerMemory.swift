@@ -57,8 +57,10 @@ public struct CareerMemory: Codable, Equatable, Sendable {
         ships.first { $0.tier.rank >= tier.rank }
     }
 
+    /// Only built-in stories have the facts a personal letter can vouch for.
     mutating func remember(_ event: WorldEvent) {
-        guard !events.contains(where: { $0.kind == event.kind }) else { return }
+        guard event.source == nil, event.supplyProgram == nil,
+              !events.contains(where: { $0.kind == event.kind }) else { return }
         events.append(RememberedEvent(event))
     }
 
@@ -74,7 +76,7 @@ public struct CareerMemory: Codable, Equatable, Sendable {
             events.allSatisfy { $0.announcedAt >= captain.issued && $0.announcedAt <= time && !$0.ports.isEmpty } &&
             Set(ships.map(\.tier)).count == ships.count &&
             calls.allSatisfy { captain.visits[$0.key] != nil && (0...seasons).contains($0.value) } &&
-            captain.log.allSatisfy { ($0.season ?? 0) <= seasons && ($0.variant ?? 0) >= 0 }
+            captain.log.allSatisfy { ($0.season ?? 0) <= seasons && $0.variant?.isEmpty != true }
     }
 }
 
@@ -119,21 +121,22 @@ extension GameState {
     }
 
     /// Careers from before correspondence start with what is still on
-    /// record: their collection, the live Wire and the current edition.
+    /// record: their collection, Wire stories that have yet to begin and the
+    /// current edition. A story already under way is history, not news.
     /// Ports visited earlier count from edition zero, so a later visit is
     /// the only return a letter can recognize.
     mutating func rememberLegacyCareer(catalog: GameCatalog) {
         guard var record = captain, !record.hasMemory else { return }
         var memory = CareerMemory()
         memory.seasons = world?.index ?? 0
-        let live = (world?.history ?? []).filter { $0.endsAt > currentTime && $0.announcedAt >= record.issued }
+        let live = (world?.history ?? []).filter { $0.startsAt > currentTime && $0.announcedAt >= record.issued }
         for event in live.sorted(by: { ($0.announcedAt, $0.id) < ($1.announcedAt, $1.id) }) { memory.remember(event) }
         let held = collectedModels(in: catalog).compactMap { catalog.hulls[$0] }
         for hull in held.sorted(by: { ($0.tier.rank, $0.price, $0.id.rawValue) < ($1.tier.rank, $1.price, $1.id.rawValue) }) {
             memory.remember(hull)
         }
         for port in record.visits.keys { memory.calls[port] = 0 }
-        record.memory = memory
+        record.adopt(memory)
         captain = record
     }
 }

@@ -221,17 +221,7 @@ struct CorrespondenceTests {
         try run.open()
         let strike = try run.until(.strike)
         let upgraded = run.state
-        // Strip everything beta 26 adds to the captain.
-        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(run.state)) as? [String: Any])
-        var captain = try #require(json["captain"] as? [String: Any])
-        captain.removeValue(forKey: "savedMemory")
-        let log = try #require(captain["log"] as? [[String: Any]]).filter {
-            !(($0["id"] as? String)?.hasPrefix("letter.") ?? false)
-        }.map { entry in entry.filter { $0.key == "id" || $0.key == "at" } }
-        captain["log"] = log
-        captain["readCount"] = log.count
-        json["captain"] = captain
-        run.state = try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: json))
+        run.state = try legacy(run.state)
         #expect(run.state.captain?.received(L.renStrike) == false)
         try run.reload()
         let record = run.record
@@ -245,7 +235,74 @@ struct CorrespondenceTests {
         let again = run.state
         try run.reload()
         #expect(run.state == again)
+        // Earlier entries count from the upgrade edition.
+        #expect(record.log.allSatisfy { $0.season == upgraded.world?.index })
         run.checkRendered()
+    }
+
+    @Test func aStrikeAlreadyUnderWayAtTheUpgradeIsHistoryNotNews() throws {
+        var run = try Letters(.offWatch)
+        try run.open()
+        let strike = try run.until(.strike)
+        try run.send(.advanceTime(to: strike.startsAt.addingDays(30)))
+        run.state = try legacy(run.state)
+        try run.reload()
+        #expect(run.record.memory.recalled([.strike]) == nil)
+        #expect(!run.record.received(L.tamsinMediator))
+        #expect(run.record.log.allSatisfy { $0.season == run.state.world?.index })
+        try run.editions(3)
+        #expect(run.record.memory.recalled([.strike]) == nil || run.record.memory.recalled([.strike])?.id != strike.id)
+        run.checkRendered()
+    }
+
+    @Test func commissionedStoriesNeverStandInForBuiltInNews() throws {
+        var run = try Letters(.ownName)
+        try run.open()
+        var memory = CareerMemory()
+        let story = try #require(run.state.world?.history.first)
+        var commissioned = story
+        commissioned.source = StoryReference(namespace: "agent.desk", revision: 1, story: "strike-hoax")
+        memory.remember(commissioned)
+        #expect(memory.events.isEmpty)
+        var supplied = story
+        supplied.supplyProgram = "program"
+        memory.remember(supplied)
+        #expect(memory.events.isEmpty)
+        memory.remember(story)
+        #expect(memory.events.map(\.id) == [story.id])
+    }
+
+    @Test func aDeliveredVariantIsKeptByIDWhenContentReorders() throws {
+        var run = try Letters(.beltRat)
+        try run.open()
+        _ = try run.until(.strike)
+        let entry = try #require(run.record.log.first { $0.id == L.renStrike })
+        let before = run.text(L.renStrike)
+        let beat = try #require(rules.milestone(L.renStrike))
+        // Put a decoy first and reverse the authored variants.
+        let decoy = StoryVariant("decoy", when: .jobs(1), message: .init("Decoy", "Decoy", "Decoy"))
+        let reordered = StoryMilestone(beat.id, when: beat.condition, contact: beat.contact,
+                                       variants: [decoy] + beat.variants.reversed(), message: beat.message)
+        run.catalog.registry = MerchantRegistry(
+            homes: rules.homes, earth: rules.earth, ceres: rules.ceres, venus: rules.venus, mail: rules.mail,
+            postcardPrompt: rules.postcardPrompt,
+            milestones: rules.milestones.map { $0.id == beat.id ? reordered : $0 }, commissions: rules.commissions)
+        #expect(run.text(L.renStrike) == before)
+        #expect(run.record.log.first { $0.id == L.renStrike } == entry)
+    }
+
+    @Test func repeatedCyclesAreOnlySkippedOnceNoEditionCanDeliverALetter() throws {
+        var run = try Letters(.offWatch)
+        try run.open()
+        // Nothing but time can deliver a letter yet, so a skip is safe.
+        #expect(!run.record.awaitsEditions(in: rules))
+        try run.send(.sendPostcard)
+        // Tamsin's reply needs one more edition, so a skip must wait.
+        #expect(run.record.awaitsEditions(in: rules))
+        var finished = run.record
+        finished.memory.seasons = Int.max / 2
+        finished.awardMilestones(at: run.state.currentTime, registry: rules)
+        #expect(!finished.awaitsEditions(in: rules))
     }
 
     @Test func firstTradeUpAndFirstLargeShipEachWriteOnceWithTheHullName() throws {
@@ -253,7 +310,8 @@ struct CorrespondenceTests {
         try run.open()
         let invoice = run.text(.firstInvoice)
         #expect(invoice.text.contains("galley wall"))
-        #expect(run.record.correspondent(for: .firstInvoice, catalog: book)?.id == .dad)
+        // Kit speaks the recorded invoice line, and the family letters after it.
+        #expect(run.record.correspondent(for: .firstInvoice, catalog: book)?.id == .kit)
         #expect(run.record.memory.ships.map(\.hull) == [.pipit])
         for _ in 0..<200 { try run.state.ledger.recordOtherPaidTrip() }
         run.audited = false
@@ -267,6 +325,9 @@ struct CorrespondenceTests {
         run.state.player.currentStation = rules.ceres
         let gantry = ShipHullID(rawValue: "hull.gantry")
         try run.send(.purchase(try run.state.purchaseQuote(for: gantry, catalog: book)))
+        // Dad asks for a bunk an edition after the trade-up letter, never with it.
+        #expect(!run.record.received(L.dadBerth))
+        try run.editions(1)
         let berth = run.text(L.dadBerth)
         #expect(berth.text.contains("that Gantry of yours"))
         #expect(berth.text.contains("You said no"))
@@ -293,7 +354,7 @@ struct CorrespondenceTests {
         // Del writes later and remembers the postcard.
         try run.work { $0.lifetimeJobs >= 5 }
         let del = try #require(run.record.log.first { $0.id == L.delTerrace })
-        #expect(del.variant == 0)
+        #expect(del.variant == "postcard")
         #expect(run.text(L.delTerrace).text.contains("passed your postcard"))
         #expect(run.record.correspondent(for: L.delTerrace, catalog: book)?.role.contains("surgeon") == true)
         run.checkRendered()
@@ -322,4 +383,56 @@ private extension StoryCondition {
         default: false
         }
     }
+}
+
+extension CorrespondenceTests {
+    @Test func aLargeFirstUpgradeStillSpacesTheTwoLetters() throws {
+        var run = try Letters(.beltRat)
+        try run.open()
+        for _ in 0..<200 { try run.state.ledger.recordOtherPaidTrip() }
+        run.audited = false
+        run.state.player.credits = 6_000_000
+        run.state.player.currentStation = rules.ceres
+        try run.send(.purchase(try run.state.purchaseQuote(for: .init(rawValue: "hull.gantry"), catalog: book)))
+        #expect(run.text(L.luzTradeUp).text.contains("a Gantry"))
+        #expect(!run.record.received(L.luzBerth))
+        try run.editions(1)
+        #expect(run.text(L.luzBerth).text.contains("Your Gantry"))
+    }
+
+    @Test func tamsinsLettersLeaveHerCareerOpen() throws {
+        var run = try Letters(.offWatch)
+        try run.open()
+        try run.work { $0.lifetimeJobs >= 3 }
+        _ = try run.until(.strike)
+        try run.editions(2)
+        #expect(run.record.received(L.tamsinPapers))
+        let papers = run.text(L.tamsinPapers).text
+        #expect(papers.contains("shorter rotation") && !papers.contains("I put my papers in"))
+        try run.send(.sendPostcard)
+        try run.editions(1)
+        #expect(run.record.received(L.tamsinReply))
+        // Nothing she writes later says whether she stayed or retired.
+        for id in [L.tamsinReply, L.tamsinTradeUp, L.tamsinVenus, L.adaBoard, L.watchBerth] {
+            for word in ["patrol", "locker", "civilian now", "on duty", "retired"] {
+                #expect(!(rules.milestone(id).map { ([$0.message] + $0.variants.map(\.message)).contains { $0.text.contains(word) } } ?? false), "\(id.rawValue) \(word)")
+            }
+        }
+        run.checkRendered()
+    }
+}
+
+/// The checkpoint a beta 25 career would have saved: no memory, no letters
+/// and no edition stamps on its log.
+private func legacy(_ state: GameState) throws -> GameState {
+    var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+    var captain = try #require(json["captain"] as? [String: Any])
+    captain.removeValue(forKey: "savedMemory")
+    let log = try #require(captain["log"] as? [[String: Any]]).filter {
+        !(($0["id"] as? String)?.hasPrefix("letter.") ?? false)
+    }.map { entry in entry.filter { $0.key == "id" || $0.key == "at" } }
+    captain["log"] = log
+    captain["readCount"] = log.count
+    json["captain"] = captain
+    return try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: json))
 }

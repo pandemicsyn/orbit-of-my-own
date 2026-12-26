@@ -37,14 +37,15 @@ public indirect enum StoryCondition: Codable, Equatable, Sendable {
     case repaired(FreightLaneID)
     case received(CaptainMoment)
     case completed(CaptainCommission)
-    /// The first Wire story of any of these kinds since the license. With a
-    /// port, only if that first story affected it. See `CareerMemory`.
+    /// Built-in Wire stories since the license: the first story of each of
+    /// these kinds, optionally only those that affected the port. Pack and
+    /// commissioned editions never count. See `CareerMemory`.
     case witnessed([WorldEventKind], at: StationID?)
     /// Lifetime signed deliveries across every port and customer.
     case jobs(Int)
     /// Registered a hull of at least this tier, new or used.
     case acquired(ShipTier)
-    /// Wire editions published since the license.
+    /// Wire editions published. The Wire opens after the license.
     case seasons(Int)
     /// At least this many Wire editions after a message arrived.
     case after(CaptainMoment, seasons: Int)
@@ -96,13 +97,16 @@ public indirect enum StoryCondition: Codable, Equatable, Sendable {
 }
 
 /// An alternative message, chosen once when the letter arrives. The first
-/// alternative whose condition holds at that moment is kept for good.
-public struct StoryVariant: Codable, Equatable, Sendable {
+/// alternative whose condition holds at that moment is kept for good, by
+/// its ID, so reordering or adding variants never rewrites a letter.
+public struct StoryVariant: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
     public let condition: StoryCondition
     public let contact: ContactID?
     public let message: CaptainMessage
 
-    package init(when condition: StoryCondition, contact: ContactID? = nil, message: CaptainMessage) {
+    package init(_ id: String, when condition: StoryCondition, contact: ContactID? = nil, message: CaptainMessage) {
+        self.id = id
         self.condition = condition
         self.contact = contact
         self.message = message
@@ -141,18 +145,18 @@ public struct StoryMilestone: Codable, Equatable, Sendable, Identifiable {
         self.message = message
     }
 
-    /// An index the current content no longer has falls back to the
-    /// original message rather than inventing a different letter.
-    public func variant(_ index: Int?) -> StoryVariant? {
-        index.flatMap { variants.indices.contains($0) ? variants[$0] : nil }
+    /// An ID the current content no longer has falls back to the original
+    /// message rather than inventing a different letter.
+    public func variant(_ id: String?) -> StoryVariant? {
+        id.flatMap { id in variants.first { $0.id == id } }
     }
 
-    public func message(variant index: Int?) -> CaptainMessage { variant(index)?.message ?? message }
-    public func contact(variant index: Int?) -> ContactID? { variant(index).map { $0.contact ?? contact } ?? contact }
+    public func message(variant id: String?) -> CaptainMessage { variant(id)?.message ?? message }
+    public func contact(variant id: String?) -> ContactID? { variant(id).map { $0.contact ?? contact } ?? contact }
 
     /// The clause whose story or hull a delivered letter quotes.
-    func recalling(variant index: Int?) -> (news: (kinds: [WorldEventKind], port: StationID?)?, tier: ShipTier?) {
-        let chosen = variant(index)?.condition
+    func recalling(variant id: String?) -> (news: (kinds: [WorldEventKind], port: StationID?)?, tier: ShipTier?) {
+        let chosen = variant(id)?.condition
         return (chosen?.recalledNews ?? condition.recalledNews, chosen?.recalledTier ?? condition.recalledTier)
     }
 }
@@ -238,7 +242,8 @@ public struct MerchantRegistry: Codable, Equatable, Sendable {
         for beat in milestones {
             guard !beat.id.rawValue.isEmpty, valid(beat.condition),
                   beat.variants.allSatisfy({ valid($0.condition) && $0.contact?.rawValue.isEmpty != true &&
-                      !$0.message.from.isEmpty }),
+                      !$0.id.isEmpty && !$0.message.from.isEmpty }),
+                  Set(beat.variants.map(\.id)).count == beat.variants.count,
                   beat.contact?.rawValue.isEmpty != true,
                   beat.authorityAt.map({ catalog.stations[$0] != nil }) ?? true,
                   known.insert(beat.id).inserted else {

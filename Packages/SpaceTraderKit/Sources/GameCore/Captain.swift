@@ -84,11 +84,11 @@ public struct CaptainEntry: Codable, Equatable, Sendable, Identifiable {
     public let id: CaptainMoment
     public let at: GameTime
     /// The authored alternative chosen on arrival. Absent for the original.
-    public private(set) var variant: Int?
+    public fileprivate(set) var variant: String?
     /// The Wire edition count on arrival. Absent before the first edition.
-    public private(set) var season: Int?
+    public fileprivate(set) var season: Int?
 
-    init(id: CaptainMoment, at: GameTime, variant: Int? = nil, season: Int? = nil) {
+    init(id: CaptainMoment, at: GameTime, variant: String? = nil, season: Int? = nil) {
         self.id = id
         self.at = at
         self.variant = variant
@@ -143,7 +143,7 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
         awardMilestones(at: time, registry: registry)
     }
 
-    private mutating func add(_ id: CaptainMoment, at time: GameTime, variant: Int? = nil) {
+    private mutating func add(_ id: CaptainMoment, at time: GameTime, variant: String? = nil) {
         guard !received(id) else { return }
         let season = memory.seasons
         log.append(CaptainEntry(id: id, at: time, variant: variant, season: season > 0 ? season : nil))
@@ -151,8 +151,24 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
 
     mutating func awardMilestones(at time: GameTime, registry: MerchantRegistry) {
         for beat in registry.milestones where !received(beat.id) && beat.condition.met(by: self, in: registry) {
-            add(beat.id, at: time, variant: beat.variants.firstIndex { $0.condition.met(by: self, in: registry) })
+            add(beat.id, at: time, variant: beat.variants.first { $0.condition.met(by: self, in: registry) }?.id)
         }
+    }
+
+    /// Whether more Wire editions alone could still deliver a letter. An
+    /// offline jump may skip repeated cycles only when none can.
+    func awaitsEditions(in registry: MerchantRegistry) -> Bool {
+        var later = self
+        later.memory.seasons = Int.max / 2
+        return registry.milestones.contains { !received($0.id) && $0.condition.met(by: later, in: registry) }
+    }
+
+    /// Careers from before letters start their memory at the upgrade. Older
+    /// entries count from the current edition, so a reply waits as it would.
+    mutating func adopt(_ facts: CareerMemory) {
+        savedMemory = facts
+        guard facts.seasons > 0 else { return }
+        for index in log.indices where log[index].season == nil { log[index].season = facts.seasons }
     }
 
     mutating func noteEdition(_ edition: Int, story: WorldEvent?, at time: GameTime, registry: MerchantRegistry) {
@@ -261,7 +277,7 @@ extension GameState {
               captain.validCollection(in: self, catalog: catalog),
               captain.memory.valid(for: captain, at: currentTime),
               captain.issued >= .zero, captain.issued <= currentTime,
-              captain.log.first == CaptainEntry(id: .licensed, at: captain.issued),
+              captain.log.first.map({ $0.id == .licensed && $0.at == captain.issued && $0.variant == nil }) == true,
               Set(captain.log.map(\.id)).count == captain.log.count,
               zip(captain.log, captain.log.dropFirst()).allSatisfy({ $0.at <= $1.at }),
               captain.log.allSatisfy({ $0.at >= captain.issued && $0.at <= currentTime }),

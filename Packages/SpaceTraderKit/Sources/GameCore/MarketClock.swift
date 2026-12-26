@@ -77,6 +77,7 @@ extension GameState {
                 try advanceStock(to: stamp, catalog: catalog)
                 expireSupply()
                 if !isTravelling, pendingCommission == nil, queuedEpisode == nil, master?.automatic != true,
+                   catalog.registry.map({ captain?.awaitsEditions(in: $0) != true }) ?? true,
                    nextCampaignBoundary(catalog: catalog) == nil,
                    let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
                    time.elapsedSeconds - stamp.elapsedSeconds > 2 * WorldCalendar.cycleSeconds {
