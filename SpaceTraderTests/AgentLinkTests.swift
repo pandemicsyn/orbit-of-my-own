@@ -348,13 +348,12 @@ struct AgentLinkTests {
                                               "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries", "factories",
                                               "builders", "builderChanges", "shipDesigns", "settlements", "workshops", "passengerRoutes", "starliners",
                                               "commissions", "personalStories"])
-                // Campaign references describe the catalog, never this captain's progress.
-                let commissions = try #require(visible["commissions"] as? [Object])
-                #expect(commissions.compactMap { $0["id"] as? String } == (store.catalog.registry?.commissions ?? []).map(\.id.rawValue))
-                #expect(commissions.allSatisfy { Set($0.keys) == ["id", "sender", "limit"] })
-                let stories = try #require(visible["personalStories"] as? [Object])
-                #expect(stories.compactMap { $0["story"] as? String } == store.catalog.personalCampaigns.map(\.id) && !stories.isEmpty)
-                #expect(stories.allSatisfy { Set($0.keys) == ["story", "origin", "title", "endings"] })
+                // This unlicensed fixture has no merchant registry or personal
+                // stories, so it lists no career references at all. The signed
+                // career in careerReferencesListTheCatalogNeverProgress covers them.
+                #expect(store.catalog.registry == nil && store.catalog.personalCampaigns.isEmpty)
+                #expect((visible["commissions"] as? [Object])?.isEmpty == true)
+                #expect((visible["personalStories"] as? [Object])?.isEmpty == true)
                 let models = try #require(visible["hulls"] as? [Object])
                 #expect(!models.isEmpty)
                 let publicFields = Set(["id", "model", "role", "hold", "tank", "seats", "price", "driveRating", "dryMass",
@@ -435,6 +434,38 @@ struct AgentLinkTests {
         #expect(store.catalog.currentPacks.contains { $0.id == "aurora.docks" })
         #expect(link.proposal == nil)
         try link.change(to: .off, store: store)
+    }
+
+    @Test func careerReferencesListTheCatalogNeverProgress() async throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        let link = store.agentLink, original = store.state
+        // A signed captain with a paid delivery behind them.
+        #expect(original.captain != nil && original.ledger.paidTrips > 0)
+        // Expected entries come from the factory catalog alone, so any
+        // captain-specific value or extra key would fail the comparison.
+        let factory = GameContent.newCareer.catalog
+        let registry = try #require(factory.registry)
+        #expect(!registry.commissions.isEmpty && registry.commissions.contains { $0.id.rawValue == "vale" })
+        let jobs = registry.commissions.map { NSDictionary(dictionary: ["id": $0.id.rawValue, "sender": $0.sender, "limit": $0.limit]) }
+        #expect(factory.personalCampaigns.map(\.id) == ["family", "watch", "belt"])
+        let lives = try factory.personalCampaigns.map { arc in
+            NSDictionary(dictionary: ["story": arc.id, "origin": try #require(CaptainLives.origins[arc.id]).rawValue,
+                                      "title": arc.title, "endings": arc.endings.sorted()])
+        }
+        #expect(lives.allSatisfy { ($0["endings"] as? [String])?.isEmpty == false })
+        for level in AgentAccess.allCases where level != .off {
+            try link.change(to: level, store: store, path: path)
+            let view = try await send(.observe, to: store)
+            let visible = try #require(view["structuredContent"] as? Object)
+            let commissions = try #require(visible["commissions"] as? [Object])
+            #expect(commissions.map { NSDictionary(dictionary: $0) } == jobs)
+            let stories = try #require(visible["personalStories"] as? [Object])
+            #expect(stories.map { NSDictionary(dictionary: $0) } == lives)
+        }
+        try link.change(to: .off, store: store)
+        #expect(store.state == original)
     }
 
     @Test func shipProposalIsDatedOnlyOnApprovalAndSurvivesAClosedLink() async throws {
