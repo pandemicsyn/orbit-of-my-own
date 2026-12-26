@@ -194,7 +194,8 @@ struct CareerConditionTests {
             (["commission": ["id": "family", "deliveries": 1], "personal": ["story": "watch", "result": "station-kept"]], "when.commission.id"),
             // A malformed story still reports at its own field first.
             (["commission": ["id": "family"], "personal": ["story": "rival", "result": "regular-money"]], "when.personal.story"),
-            (["commission": ["id": "invented"], "personal": ["story": "belt", "result": "regular-money"]], "when.commission.id"),
+            (["commission": ["id": "family"], "personal": ["story": "belt", "result": "invented"]], "when.personal.result"),
+            (["commission": ["id": "family", "deliveries": 2], "personal": ["story": "belt", "result": "regular-money"]], "when.commission.deliveries"),
             (["collectedHull": "hull.mule"], "when.collectedHull"),
             (["commission": ["id": "vale", "stage": "trusted"]], "commission.stage"),
             (["personal": ["story": "family"]], "personal.result")
@@ -208,6 +209,10 @@ struct CareerConditionTests {
             try base.installingContent(pack([errand("note", when: [
                 "commission": ["id": "family"], "personal": ["story": "belt", "result": "regular-money"]])]))
         } throws: { ($0 as? ContentError)?.detail.contains("belt story reaches only beltRat") == true }
+        #expect {
+            try base.installingContent(pack([errand("note", when: [
+                "commission": ["id": "invented"], "personal": ["story": "belt", "result": "regular-money"]])]))
+        } throws: { ($0 as? ContentError).map { $0.field.hasSuffix("when.commission.id") && $0.detail == "Unknown private commission." } == true }
         // Without the native stories the reference is simply unknown.
         var bare = base
         bare.lives = nil
