@@ -92,7 +92,9 @@ extension Campaign.Step {
 
 public extension GameCatalog {
     func campaign(_ reference: StoryReference) -> Campaign? {
-        contentPacks.first {
+        // Only the bundled edition answers for its namespace, whatever a pin claims.
+        if reference.isPersonal { return lives?.campaign(reference) }
+        return contentPacks.first {
             $0.id == reference.namespace && $0.revision == reference.revision
         }?.campaigns.first { $0.id == reference.story }
     }

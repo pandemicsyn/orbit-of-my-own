@@ -192,6 +192,9 @@ extension GameState {
         }
         if proceeds > 0, arrival.proceeds == 0, !arrival.manifest.sponsored {
             try ledger.recordOtherPaidTrip()
+            // A new trip can qualify a letter. Open it at the sale itself so
+            // a captain, an order and an offline advance agree on the second.
+            if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
         }
         try ship.record.captain.add(proceeds: proceeds, profit: proceeds - basis.cost)
     }

@@ -347,6 +347,9 @@ extension GameState {
         try copy.checkConsignments(catalog: catalog)
         try copy.checkVoyagePlans(catalog: catalog)
         try copy.checkStandingPresets(catalog: catalog)
+        // A career saved before personal mail shipped opens its own letter at
+        // the checkpoint. Later saves already hold it from the qualifying trip.
+        if !catalog.stories.isEmpty { try copy.beginPersonalCampaigns(catalog: catalog) }
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)
