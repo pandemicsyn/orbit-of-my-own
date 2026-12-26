@@ -248,6 +248,26 @@ struct ShipMarketTests {
 }
 
 struct NewShipDesignTests {
+    @Test func aFactoryNamesakeDoesNotStrandAnExistingCareer() throws {
+        var yard = Yard()
+        let proposed = try design { $0["name"] = "SHRIKE" }
+        #expect(throws: ContentError.self) { try yard.file(proposed) }
+        // A beta 26 shipyard could accept this name. Reopen its real save
+        // against the expanded catalog and keep the original filing intact.
+        yard.catalog.hulls.removeValue(forKey: .shrike)
+        try yard.file(proposed)
+        let original = try #require(yard.catalog.hulls[vesper])
+        try yard.restore()
+        #expect(yard.catalog.hulls[.shrike]?.displayName == "Shrike")
+        #expect(yard.catalog.hulls[vesper] == original)
+        let revised = try revise(proposed) { $0["revision"] = 2 }
+        try yard.file(revised)
+        yard.catalog = try yard.catalog.settingContent("northlight.vesper", enabled: false)
+        try yard.restore()
+        #expect(yard.catalog.hulls[vesper] == original)
+        #expect(yard.catalog.hulls[.shrike] == GameContent.coreLoop.catalog.hulls[.shrike])
+    }
+
     /// Reuse one registered test fixture to exercise the class rules.
     /// Real submissions supply the appropriate art for each class.
     @Test func everyFactoryClassCanCertifyACorrespondingDesign() throws {

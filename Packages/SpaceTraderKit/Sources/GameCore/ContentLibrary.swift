@@ -55,6 +55,13 @@ extension GameCatalog {
 
     private func adding(_ pin: ContentPin) throws -> Self {
         var pins = contentPacks
+        // A new filing must have a distinct name in today's catalog. Once
+        // filed, the namespace owns the design even if a future factory
+        // adopts its name. The immutable filing check still covers revisions.
+        if let design = pin.shipDesign, !shipIntroductions.contains(where: { $0.id == pin.id }),
+           hulls.values.contains(where: { $0.displayName.caseInsensitiveCompare(design.name) == .orderedSame }) {
+            throw ContentError("shipDesign.name", "Use a distinct model name.")
+        }
         if let previous = currentPacks.first(where: { $0.id == pin.id }) {
             guard pin.revision > previous.revision else {
                 throw ContentError("revision", "\(pin.id) already has revision \(previous.revision). Increase the revision to update it.")

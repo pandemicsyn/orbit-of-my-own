@@ -50,8 +50,12 @@ extension GameCatalog {
         try OrbitDocument.label(draft.builder, field: "shipDesign.builder", limit: 36)
         try OrbitDocument.label(draft.role, field: "shipDesign.role", limit: 32)
         try OrbitDocument.label(draft.summary, field: "shipDesign.summary", limit: 220)
+        // Replaying a save checks filings against one another. Factory names
+        // are checked at first submission, before resolving the pinned set.
         guard (try? ShipState.registeredName(draft.name)) == draft.name,
-              !hulls.values.contains(where: { $0.displayName.caseInsensitiveCompare(draft.name) == .orderedSame }) else {
+              !hulls.values.contains(where: {
+                  $0.introduction != nil && $0.displayName.caseInsensitiveCompare(draft.name) == .orderedSame
+              }) else {
             throw ContentError("shipDesign.name", "Use a distinct model name.")
         }
         let builder = Shipbuilder(rawValue: draft.builder)

@@ -117,16 +117,17 @@ struct SpecialistLineTests {
         #expect(try !carries(.bastion, "crusher-relining"))
     }
 
-    @Test(arguments: [0, 365])
+    @Test(arguments: [0, 360, 365])
     func theBastionCanFlyTheQuotedOrderInEitherSeason(_ offset: Int) throws {
         var game = try OrderTestRun.atDealer(.bastion)
         if offset > 0 { try game.send(.advanceTime(to: game.now.addingDays(offset))) }
         let load = try #require(game.state.board.offers.first { $0.lane.id == "line.hoists" })
         let start = game.now
         let plan = try #require(game.state.twoBuyerPlan(for: load, catalog: game.catalog, planner: navigation))
-        // The shorter first leg changes with the orbits. Selecting the hoists
-        // on the board must not force their buyer to be first.
-        let expected: [FreightLaneID] = offset == 0 ? ["line.hoists", "line.controls"] : ["line.controls", "line.hoists"]
+        // The best order can change even five days apart. Use the posted
+        // deadlines, including their age. Selecting the hoists on the board
+        // must not force their buyer to be first.
+        let expected: [FreightLaneID] = offset == 360 ? ["line.controls", "line.hoists"] : ["line.hoists", "line.controls"]
         #expect(plan.drops.map(\.offer.lane.id) == expected)
         #expect(plan.load == 160 && plan.capacity == plan.load)
         #expect(plan.combined.net > plan.single.net && plan.combined.seconds > plan.single.seconds)
