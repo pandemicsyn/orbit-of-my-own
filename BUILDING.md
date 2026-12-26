@@ -68,6 +68,8 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --prog
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track freight --worlds 3
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track gas --worlds 3
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track passenger --worlds 3
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track express --worlds 1 --first-seed 31
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track heavy --worlds 1 --first-seed 31
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --outer
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --collection
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
@@ -90,7 +92,7 @@ On the reference build, `--routes` completes all 864 legs, with 8 of 72 runs sta
 
 `--demand off` posts catalog freight rates for a before-and-after comparison, and `--demand routePercent=6,...` replaces named values. Use one comma between `field=value` pairs. Empty entries stop the report. Both apply only to surveys that sign a licensed career, except `--settlements`, whose visits start from a shipped warm-up career. The default report takes `--demand`, `--track` and `--worlds` only with `--ships`. Every option must be known, given once and read by the chosen survey, and its value is checked before any run. A malformed list, an unknown port, track, hull, field or out-of-range value, or an option the survey ignores stops the report.
 
-Use `--outer` to compare full holds to Neptune and paired carrier services from Titan and Neptune. `--collection` plays through a single signed career, qualifies for all three endorsements, purchases every model, reloads an approved crossing and checks the other fourteen ships stayed parked. Both reports use throwaway careers.
+Use `--outer` to compare full holds to Neptune and paired carrier services from Titan and Neptune. `--collection` plays through a single signed career, qualifies for all three endorsements, purchases every model, reloads an approved crossing and checks the other seventeen ships stayed parked. Both reports use throwaway careers.
 
 The `--earnings` laboratory flies 100 consecutive legs on every hull, stock and fitted, in nine worlds. It uses the unlicensed starter catalog, so freight always pays catalog rates. Use `--earnings --hull hull.leviathan` to check one model. It reports net per trip and per game day, counts break-even and losing trips, and fails if any run cannot continue or ends without a profit.
 
@@ -403,7 +405,7 @@ In **Hangar → Ship plans**, preview both types of fitting. Compare **Stock** a
 7. On a Pipit or Swift, open **Refit** and compare the Dart and Longwing on the same loaded route. Fit one and check the actual station view, reserve and arrival quote. Check that removing an extra tank with excess fuel is blocked. After two deliveries, try both mounts together.
 8. Inspect a worn ship under **Shipyard → Used**. Compare the asking price plus service and a full tank against a new ship. Trade it, buy it back at the same station and recover the original equipment from local storage. Check **Log** after a reload.
 
-9. Select **Shipyard → All models**. Compare the four builder groups with **By price**. Confirm all fifteen hulls appear, including the Meridian Cicada. The Pipit’s Ceres trial should quote the Mars charter. In the dock tour load machinery into a Yoke, then unload it in stages. Only machinery fills the visible frame.
+9. Select **Shipyard → All models**. Compare the four builder groups with **By price**. Confirm all eighteen hulls appear, including the Meridian Cicada. The Pipit’s Ceres trial should quote the Mars charter. In the dock tour load machinery into a Yoke, then unload it in stages. Only machinery fills the visible frame.
 10. Fly **Under My Own Name** to Mars and **Off Watch** to Venus. Match the passenger portrait at booking, in flight and on arrival. From Mars, try **Signal lamps** back to Ceres with Kofi Mensah. Check for the yellow chalk behind his ear. Compare the freight and fare lines with the combined payout. Repeat under **Orders** and check that the guest disembarks once.
 11. On a Pipit, check that a solo traveler with only a carry-on can fly with a full cargo hold. In a Tern, compare **Leave now** and **Next shift**. Clear the suggestion and select another group. Check baggage, bonus and final margin in **Review flight**.
 12. In a Manta, add a crew to **Orders**, add a return and approve the route. Close the window, relaunch after docking and check group names, fare income and one paid trip per leg. A cancelled second leg must leave any signed flight intact.

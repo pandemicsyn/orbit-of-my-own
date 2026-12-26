@@ -8,7 +8,7 @@ The [production drawings](Studies/Fleet/README.md#exporting-for-the-game) supply
 
 Start new concept work with the [habitable ship brief](../.agents/skills/design-space-trader-ship/references/design-language.md#design-from-the-inside-out). Set the crew and trip length, then place berths, mess, washroom, access and life support behind the cockpit before drawing cargo or drives. Study the Manta for pressure sections and the Massif for structural scale. The [Tern study](Studies/Tern/README.md) shows how an exposed load can change the outline while the living spaces remain fixed.
 
-Open the [fleet study](Studies/Fleet/README.md) to review all 15 hulls, their pressure sections and nine refits per ship. The native **Ship plans** inspector uses the same registered artwork with live catalog values.
+Open the [fleet study](Studies/Fleet/README.md) to review all 18 hulls, their pressure sections and nine refits per ship. The native **Ship plans** inspector uses the same registered artwork with live catalog values.
 
 ## Recognizing a builder
 

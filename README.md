@@ -6,6 +6,8 @@ Trade cargo between ports, take paying passengers and time your departures
 as the planets move. Your captain’s background determines your [first ship
 and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Apple silicon Macs with macOS 15 or later.
 
+Choose a [specialty](SHIPS_AND_STARLINERS.md#choose-a-specialty) as you trade up. Rush clinic supplies to Mars in a Shrike, fill a Bastion for two different buyers, or fly diplomats across the outer system in an Albatross. Compare each refit against the route you actually fly.
+
 ## First run
 
 The download link above points to the latest public Mac build, including betas.

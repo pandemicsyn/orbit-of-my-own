@@ -1,8 +1,8 @@
 # The civilian fleet
 
-Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. The offline viewer covers the 15 factory hulls. The [Vesper](#export-one-wire-design) is a separate optional design in the game. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
+Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. The offline viewer covers the 18 factory hulls. The [Vesper](#export-one-wire-design) is a separate optional design in the game. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
 
-[![Fifteen civilian ship profiles grouped by builder](Fleet.png)](index.html)
+[![Eighteen civilian ship profiles grouped by builder](Fleet.png)](index.html)
 
 ## Reviewing a ship
 
@@ -21,9 +21,13 @@ Every ship has room for one captain in addition to the listed passenger capacity
 
 The Pipit keeps open space between its two swept forks. The captain and passenger use stacked bunks and share the folding table. Dart changes both bells and Longwing wraps cells around the roots. The utility sits on the short keel under the cabin. Swift has a longer mail vault and separate sleeping alcoves. Its system occupies the near nacelle or the shelf above it, leaving the dispatch rail free.
 
+The 30 m Shrike keeps the clinic cases behind the bunk. Horizon and the Salon share the shoulder rails. Dispatch drawers fit beneath either. The 52 m Albatross carries two guest cabins above its vault. The observation terrace supports either the folding sail or a private gallery.
+
 ### Meridian Freight
 
 The Cicada carries two projecting lockers and keeps its crane hatch clear. Its drawer or bottle hangs from a braced sling. The Mule runs one long occupied deck over two cargo bays. The Caravel moves the entire watch station, cabin and mess forward of a two-level freight grid. Both carry additions below their load beams, with Stacker on the aft structure or Relay at the drive.
+
+On the 64 m Bastion, a protected walkway connects the bridge to both cargo banks. The aft rails carry the refrigeration compressors or the extra pallet deck. The lower trunnions take the utility equipment.
 
 ### Pelagic Orbital
 
@@ -40,7 +44,7 @@ The Yoke leaves the entire sling open between its jaws. The Gantry keeps both tr
 ## Files and assumptions
 
 - [The catalog](catalog.js) freezes the values in [ShippingNetwork](../../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift), [ShipSystems](../../../Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), [PortServices](../../../Packages/SpaceTraderKit/Sources/GameCore/PortServices.swift) and [Shipyard](../../../Packages/SpaceTraderKit/Sources/GameCore/Shipyard.swift). The quote covers a first installation with new parts at list price. The hull, discounts and owned equipment are excluded. Hold includes reserved space. Fuel rate is relative to the stock hull. Availability, career gates, cargo and tank fill are outside the study. The Cicada shows current Meridian equipment. Its retained legacy parts are excluded.
-- [Art](Art) contains 54 factory PNGs and four Vesper drawings generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The `drawing` field gives the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
+- [Art](Art) contains 66 factory PNGs, four Vesper drawings and a [specialist equipment sheet](Art/specialists.json) generated with OpenAI ImageGen. See the production prompts for [Shrike](Art/shrike/prompts.json), [Bastion](Art/bastion/prompts.json) and [Albatross](Art/albatross/prompts.json). [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The `drawing` field gives the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
 - Each new `stock.png` is the fixed reference. `a.png` supplies the first builder system and freight hardware. `b.png` supplies the second system and auxiliary tank. Each includes the surrounding ship so the artist can follow the perspective and light. `deck.png` shows the inhabited section. The full donor images are working drawings. View the assembled results in the configurator.
 - [Registration and room coordinates](plates.js) use untrimmed stock pixels. Each layer has a source, scale in X and Y, translation in X and Y, and one or more outlines on the stock drawing. [The renderer](renderer.js) replaces only these regions. The fixed frame allows projecting parts while the pressure section stays within the silhouette. [Ceres](ceres.js) uses the framed coordinates for the support heads at Mining One.
 
@@ -81,4 +85,4 @@ node verify.mjs
 node sheets.mjs
 ```
 
-The WebP build keeps the original dimensions. `--inline` makes a smaller, theme-aware copy for an embedded reader. Pass a specific bundled HTML path to `verify.mjs` to check that edition. It checks each of the 135 combinations, pressure sections, independent mount masks, room selection, dock contacts, price displays, navigation and six viewport widths. The [sheet exporter](sheets.mjs) writes `Fleet.png` and a linked 16-page `Fleet-sheets.pdf`.
+The WebP build keeps the original dimensions. `--inline` makes a smaller, theme-aware copy for an embedded reader. Pass a specific bundled HTML path to `verify.mjs` to check that edition. It checks each of the 162 combinations, pressure sections, independent mount masks, room selection, dock contacts, price displays, navigation and six viewport widths. The [sheet exporter](sheets.mjs) writes `Fleet.png` and a linked 19-page `Fleet-sheets.pdf`.

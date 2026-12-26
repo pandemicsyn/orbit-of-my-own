@@ -1,6 +1,6 @@
 # One captain, several ships, a living Solar System
 
-**Status, December 2026.** The [ships and Starliners guide](SHIPS_AND_STARLINERS.md) describes the playable features in sections 1–3. All fifteen hulls, four builders, local hangars, the Starliner timetable and [public cabin bookings](SHIPS_AND_STARLINERS.md#run-a-passenger-service) are live. The [economy report](ECONOMY_PLAN.md#verification-and-balance) covers their trading results. The [System Wire](WORLD_EVENTS.md) now covers 16 playable disruptions and opportunities, including three breakthroughs and four grades of solar flare. [Solo orders](ROADMAP.md#2-make-a-plan-worth-coming-back-to) can carry the player through six approved legs. [Standing orders](ECONOMY_PLAN.md#standing-orders) support a repeating line or a fresh choice of work for up to 365 flights. Hired captains remain a proposal.
+**Status, December 2026.** The [ships and Starliners guide](SHIPS_AND_STARLINERS.md) describes the playable features in sections 1–3. All eighteen hulls, four builders, local hangars, the Starliner timetable and [public cabin bookings](SHIPS_AND_STARLINERS.md#run-a-passenger-service) are live. The [economy report](ECONOMY_PLAN.md#verification-and-balance) covers their trading results. The [System Wire](WORLD_EVENTS.md) now covers 16 playable disruptions and opportunities, including three breakthroughs and four grades of solar flare. [Solo orders](ROADMAP.md#2-make-a-plan-worth-coming-back-to) can carry the player through six approved legs. [Standing orders](ECONOMY_PLAN.md#standing-orders) support a repeating line or a fresh choice of work for up to 365 flights. Hired captains remain a proposal.
 
 [Captain registration](#captain-registration) and [regular customers](#regular-customers) are playable. The [development roadmap](ROADMAP.md) puts scheduled solo voyages and regional trade ahead of the first hire.
 
@@ -106,6 +106,19 @@ Bring a load to Mars twice and Bram Okeke will know your name. The jobs he offer
 Each builder tracks its own jobs. Finish two loads to become **Known** and gain the first counter. Complete three more to become **Trusted**, gain the second counter and open a standing account for another twenty loads. Work for as many builders as you like.
 
 The new counters sell compatible parts. Hull dealers still have their own territories and a withdrawn part can go out of stock. Check [Refit](SHIPS_AND_STARLINERS.md#builder-systems) before flying over. A parts discount leaves the rigging charge alone. A Meridian discount reduces the new price before the dealer subtracts your trade allowance.
+
+### Factory evaluations
+
+At **Trusted**, look for a personal invitation from that builder. Take the test load when it suits you. A standing order leaves the invitation alone. After a successful delivery, visit an operating factory yard of the same make with the ship you want to keep.
+
+| Contact | Test route | Numbered edition |
+| --- | --- | --- |
+| Nia Sato | Earth-Luna → Mars with five mail pods | Slipstream № 01 |
+| Bram Okeke | Mars → Ceres with three machines | Loadstar № 01 |
+| Darya Volkov | Ceres → Mars with fourteen iron ore | Anvil № 01 |
+| Sol Almeida | Mars → Venus with six water | Thermocline № 01 |
+
+Confirm the registration carefully. Each builder issues one plate per license. The chosen ship gains the plate and a prepared system mount. You still buy the part, and earlier installation fees stay paid. Selling the ship leaves that choice in the register.
 
 ## 1. Start small and keep a reason to fly the starter
 

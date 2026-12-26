@@ -16,7 +16,7 @@ Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it
 
 The Pipit, Petrel and Swift each have a berth for **one paying passenger**. Use **Cabin** to find a traveler or **Jobs** for a private charter. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
 
-Fourteen passengers have seventeen charters across nine ports. At Titan, Jules brings eight tug cells to Callisto in **The deep intake**. From Neptune, Mira carries a season of weather recordings to Titan in **Weather glass**. At Vesta, Dev Park needs a ride to Ceres with three matched bearing sets. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
+Fourteen passengers have seventeen general charters and four [Salon charters](#choose-a-specialty) across nine ports. At Titan, Jules brings eight tug cells to Callisto in **The deep intake**. From Neptune, Mira carries a season of weather recordings to Titan in **Weather glass**. At Vesta, Dev Park needs a ride to Ceres with three matched bearing sets. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
 
 Jobs appear when the source has stock, the buyer needs the goods and a flight can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
 
@@ -73,9 +73,12 @@ Open **Shipyard → All models** to browse the four builders. Switch **By builde
 | Medium | Meridian Freight | Caravel | 76 | 116 | 142,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
 | Medium | Pelagic Orbital | Manta | 6 | 136 | 139,000 cr | Callisto | Eight-seat Starline Jumper for local and long routes |
 | Medium | Pelagic Orbital | Sounding | 60 | 175 | 142,000 cr | Callisto | 36 units reserved for cells and 24 general |
+| Medium | Kite Packet Works | Shrike | 18 | 120 | 185,000 cr | Earth-Luna | Express post, one berth and an optional second seat |
 | Large | Caldera Heavy Industries | Gantry | 96 | 134 | 1,000,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
 | Large | Pelagic Orbital | Narwhal | 112 | 204 | 1,250,000 cr | Callisto, Titan | 84 cryogenic units and 28 general. All three burns |
+| Large | Meridian Freight | Bastion | 160 | 158 | 1,400,000 cr | Mars | Enclosed line freight. Economy and Standard |
 | Epic | Caldera Heavy Industries | Massif | 240 | 220 | 4,000,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |
+| Epic | Kite Packet Works | Albatross | 26 | 220 | 5,000,000 cr | Neptune | Deep-range and express post, two berths and optional diplomatic work |
 | Epic | Pelagic Orbital | Leviathan | 250 | 276 | 5,250,000 cr | Neptune | 210 cryogenic units and 40 general. Economy and Standard |
 
 The [career survey](SHIP_PROGRESSION.md#buying-the-next-ship) measures the time from signing a license to buying an epic hull. You can use **Save for** to track a particular ship. If you already own a large or epic ship, the higher list price also raises its trade-in value. A cash stop you set on an existing order keeps its original amount.
@@ -85,6 +88,16 @@ Machinery, cells and ore fill their own bays first and can use the general hold 
 The Massif can take 240 Iron Ore to the **Lunar drydocks** at Earth-Luna. Look for **Bin recertification** on the way back. Its six machines fit the 24 general units. The empty bins travel back to the mine. A larger hold also means more cash tied up in inventory. Compare **net per day** as well as net per trip.
 
 Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-new-specialist). The Swift has a sealed mail vault, the Skiff has refrigeration and the Sounding handles bulk cells. A second model with the same equipment can compete for the same work if the freight fits and the ship can make the deadline.
+
+## Choose a specialty
+
+**Courier.** At Earth-Luna, look for **Clinic dialysis machines** in Jobs. Check the extra fuel against the bonus before choosing Express. Four machines occupy 16 units. A stock Shrike can carry them, but a Horizon drive leaves just 14 unless you also fit a freight rack. Check Mars for a return before you buy.
+
+**Line freight.** Start with an empty plan, no active order and no signed freight. On Mars, select **North Cut hoists → Find a second buyer**. If the Vesta buyer is open, 22 machines and 24 microchips fill a stock Bastion exactly. Compare the extra costs, deadlines and net per day. The search checks both stop orders for up to six matches using a single burn setting. **Plan both in Flight** saves an editable itinerary. You buy and sign only when you authorize the departure. After the first receipt, check the remaining consignment in Flight before continuing.
+
+**Deep-range packet.** Check Far Sound for dispatches to Titan or pumps for Callisto. In the return market, look for processors or records. Fit a Salon on a Shrike or Albatross for executive work between Earth-Luna and Mars. The fitted Albatross can also carry diplomats between Neptune and Titan. The fare is included in the signed job.
+
+Each executive client can return 210 game days after payment. Diplomats need 360 days. Check Jobs for the earliest date. The regular posting still needs stock and a willing buyer, so leave room for other work on the return.
 
 ## Haul gas between Titan and Neptune
 
@@ -136,8 +149,15 @@ Each ship can carry one builder system from its maker. A port sells the systems 
 | Caldera | Saddle | 4,800 cr | 20 more general hold units |
 | Pelagic | Rime | 3,500 cr | 16% lower fuel rate and one less wear point per flight |
 | Pelagic | Hadal | 3,100 cr | 32 more tank units |
+| Kite | Horizon | 16,000 cr | Shrike · Faster cruise and 40 more tank units, costs 4 hold units |
+| Kite | Salon | 18,000 cr | Shrike and Albatross · Luxury cabin and two seats total, costs 6 hold units |
+| Kite | Sunfoil | 95,000 cr | Albatross · 38% lower fuel rate, slower cruise and 5 fewer hold units |
+| Meridian | Cold Deck | 36,000 cr | Bastion · Refrigeration for perishables, costs 12 hold units |
+| Meridian | High Bay | 50,000 cr | Bastion · 48 more hold units and a 16% higher fuel rate |
 
-The first installation on each mount pays for its rigging. This fee follows the hull’s serial through storage, trade and buyback. The parts discount applies only to hardware. Removing equipment is free.
+Use **Route check** to compare the same cargo on the same run. The [fuel payback](SHIP_PROGRESSION.md#when-the-sail-pays) includes the part and any rigging due now. It cannot predict future fares or whether a slower crossing will cost you a bonus.
+
+The first installation on an unprepared mount pays for its rigging. A [factory edition](CAPTAINS_AND_EVENTS.md#factory-evaluations) prepares the system mount on one ship. This fee follows the hull’s serial through storage, trade and buyback. The parts discount applies only to hardware. Removing equipment is free.
 
 | Tier | Utility rigging | Builder rigging | Full service at 36% |
 | --- | ---: | ---: | ---: |

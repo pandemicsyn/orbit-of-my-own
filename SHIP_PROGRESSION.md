@@ -4,7 +4,7 @@
 
 ## Buying the next ship
 
-Browse the [fifteen ships and their dealers](SHIPS_AND_STARLINERS.md#where-to-buy) from the start. A licensed captain needs **25 paid trips** to make a first purchase, new or used. A signed delivery, a paid cabin flight, a paid return from a Belt claim, or the first sale of cargo carried into port can earn one trip. Splitting a sale, mixing signed and spot cargo, repositioning empty, taking a Starliner or accepting rescue work cannot add another trip.
+Browse the [eighteen ships and their dealers](SHIPS_AND_STARLINERS.md#where-to-buy) from the start. A licensed captain needs **25 paid trips** to make a first purchase, new or used. A signed delivery, a paid cabin flight, a paid return from a Belt claim, or the first sale of cargo carried into port can earn one trip. Splitting a sale, mixing signed and spot cargo, repositioning empty, taking a Starliner or accepting rescue work cannot add another trip.
 
 The yard checks the quote, license and captain’s funds on both new and secondhand purchases. You can save past a tier, buy used, keep the old ship in port or trade it in locally. A fully equipped ship can carry larger orders, cut its fuel bill or both. That extra income generally makes the next ship affordable sooner. The yard never inspects the mounts to decide whether a captain qualifies.
 
@@ -50,11 +50,11 @@ These are cumulative **minimums**. The prices usually make a ship affordable lat
 
 Training counts from the first paid trip, including earlier careers. Read a qualifying job's terms for progress. A cabin charter sold as part of a freight job counts as freight. Spot sales earn paid trips but carry no specialist contract credit. Gain each endorsement once. New series and licensed designs inherit their class requirements. The game never grounds a ship that was already yours.
 
-### Keeping all fifteen ships
+### Keeping all eighteen ships
 
-[One continuous playthrough](Packages/SpaceTraderKit/Sources/EconomyReport/CollectionSurvey.swift) starts as a Dockworker in world 31. During one flight, news turns a projected 119 cr profit into a 1,556 cr loss on the open market. The captain still trades up to a Massif on paid trip 771, builds a balance of 8,346,500 cr for the other ships and expenses, and visits their dealers by Starliner. Three public cabin flights earn the passenger endorsement. After nine tickets and 1,390 paid trips, the captain owns all 15 models at once, including replacements for the traded hulls, with 104,005 cr left.
+[One continuous playthrough](Packages/SpaceTraderKit/Sources/EconomyReport/CollectionSurvey.swift) starts with a legacy Dockworker license in world 31. During one flight, news turns a projected 119 cr profit into a 1,556 cr loss. The captain buys a Massif on paid trip 771 and saves 14,931,500 cr for the remaining ships, travel and an operating reserve. Three public cabin flights earn the passenger endorsement. After 12 Starliner tickets and 1,850 paid trips the captain owns all 18 models at once, with 111,100 cr left.
 
-A save during a Leviathan run then reloads and finishes four paid legs between Titan and Neptune. All fourteen parked ships retain their location, cargo, condition and fittings. Cash reaches 213,597 cr. Owning every model places no limit on further trading.
+A save during a Leviathan run reloads and finishes four paid legs between Titan and Neptune. All seventeen parked ships retain their locations, cargo, condition and fittings. Cash reaches 222,443 cr. Collecting every model leaves the next trade up to you.
 
 ### Starting a gas service
 
@@ -107,7 +107,7 @@ The baseline careers include both workshop bids and no optional shipyard bulleti
 
 ## Can every hull earn a living?
 
-This benchmark uses unlicensed captains and catalog freight rates to isolate the ships. For full careers, `--earnings --licensed` compares [rates with and without competition](ECONOMY_PLAN.md#competing-for-public-freight) on the same hulls.
+This earlier fifteen-ship benchmark uses unlicensed captains and catalog freight rates to isolate the ships. For full careers, `--earnings --licensed` compares [rates with and without competition](ECONOMY_PLAN.md#competing-for-public-freight) on the same hulls.
 
 Each setup flew 100 consecutive legs in each of nine worlds, starting at a local dealer with a full tank and 20,000 cr for operating expenses. Markets and wear carry over. Each figure is the median of nine run averages. The fitted setup uses a freight rack and the builder system with the most extra hold, then the best fuel saving.
 
@@ -183,24 +183,29 @@ Run the [economy report](BUILDING.md#economy-report) with `--progression --world
 - **126 careers.** Six origins, three world seeds and seven strategies. Four strategies end at the Massif. The gas and passenger careers reach the Leviathan. The courier comparison stops at the Caravel. All 126 completed their routes, making 450 purchases on 116,577 paid trips. With `--demand off`, the same careers made the purchases in 120,384 paid trips.
 - **Starting out.** Sign the license, sell the spare, fly the dispatch and keep 1,150 cr on hand when fitting the starter. Buy parts incrementally. Service at or below 55% condition when the reserve allows.
 - **Choosing work.** For a consistent comparison across hulls, the career survey picks the first profitable single load. The [Ledger survey](ECONOMY_PLAN.md#comparing-the-next-loads) also tries pairing a public passenger with freight. When a purchase is in reach, prefer a direct load to a dealer. Poor markets can force a weak repositioning trip or sponsored passage. Settle sales against actual bids, including intervening events. The passenger career prioritizes tank training, then takes the first affordable cabin service in the Tern and Manta. It budgets for a Starliner connection to the next dealer.
-- **Interpreting changes.** Compare income per flight and per game day. Track purchases after trade credit, cash remaining, individual losses and failed returns. An exceptional spot price can move one career well ahead of the median. Retest all seven strategies whenever a new ship, contract or source of repeatable income lands.
+- **Interpreting changes.** Compare income per flight and per game day. Track purchases after trade credit, cash remaining, individual losses and failed returns. An exceptional spot price can move one career well ahead of the median. Run the seven original strategies and the two specialist tracks separately when comparing changes.
 
-## Next hulls
+## Specialist careers
 
-The current catalog has fifteen ships. These are design proposals. Build a paying route for each new hull and measure both directions before commissioning its art.
+The [career survey](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) starts each route on an issued ship in world 31. Six licenses cover the three current origins and three earlier ones. Each captain pays for the next ship, trades in the previous hull and keeps operating cash. The clock rotates five ×1 legs, two ×4, two ×10 and one ×100 per ten departures, plus 15 seconds per stop.
 
-| Role | Initial dealer | Hold | Paying guests | Flight and work |
-| --- | --- | ---: | ---: | --- |
-| **Express courier** · medium | Kite at Earth-Luna | 12–18 | 1–2 | Superfast priority post, urgent passengers and small consignments. Its second seat and full vault should compete for space. |
-| **Heavy freighter** · large | Meridian at Mars | 140–180 | 0 | A larger enclosed hold for several buyers, slower than a Caravel. Take mixed industrial and perishable loads that a dedicated ore carrier cannot fit. |
-| **Deep-range packet** · epic | Kite at Neptune or a future outer port | 20–28 | 2 | Sparse high-value documents and private charters over very long distances. A different route to the top tier for captains who enjoy short, frequent decisions. |
+| Career and purchases | Total paid trips | Median mixed play to first epic |
+| --- | ---: | ---: |
+| Express · Swift → Shrike → Albatross | 2,157–2,564 | 22 h 10 min |
+| Heavy · Mule → Caravel → Bastion → Massif | 826–872 | 20 h 4 min |
 
-Keep the builders recognizable. Kite uses swept, compact hulls. Pelagic uses ivory pressure hulls, sea-green collars and dark drive assemblies. Meridian has enclosed freight decks. Caldera keeps its exposed frames, cargo pods and ore bins. Assign a dealer where a captain can afford a first load and fly a working return. Leave room for unequal catalogs.
+All twelve careers finished with over 20,000 cr left. These are modeled hours. Manual route choices, scheduled orders and time spent at the dock can change them considerably. The express track makes many short flights with a tight hold. The freight track spends longer per departure and ties up much more cash in each load.
 
-### Large upgrades
+Run [the two extra tracks](BUILDING.md) with `--progression --track express` and `--progression --track heavy`. The unfiltered report keeps the seven earlier strategies for historical comparisons.
 
-Keep the two existing mounts until there is a clear use for another. Price a future solar sail against the fuel it would save over a long working life. Show savings per route, break-even trips and any loss of cargo space before purchase. A sail should help a captain who keeps flying that ship. No permanent income multiplier or automatic sale profit.
+### What the extra stop earns
 
-### When to expand
+In one Mars departure, 22 pieces of machinery for Ceres and 24 microchips for Vesta filled a Bastion. The solo job quoted 7,410 cr net. Taking both added 104 days and 18 hours, but improved the rate from 40.55 to 54.23 cr per game day. The two receipts paid 7,157 and 8,436 cr net, exactly the 15,593 cr forecast. Orbits and the time left on each posting can reverse the best stop order.
 
-Watch occupancy and thin returns on the two passenger ships before adding more seats. A new port in the Belt or beyond Callisto can justify the deep-range packet. Add the heavy freighter only after multi-buyer contracts let it make a living alongside the Gantry and Massif. Continue with one active captain, with additional ships parked until the [hired captain milestone](ROADMAP.md#deferred--first-hired-captain).
+### When the sail pays
+
+On an Albatross taking seven cryopumps from Neptune to Callisto on Economy, Sunfoil reduced a 29-unit burn to 19. At 17 cr per unit that saved 170 cr. The sail and first rigging cost 210,000 cr, or **1,236 comparable crossings** to recover the cost on fuel alone. Each took an extra 41 days and 14 hours. Missing a deadline or displacing a better load can outweigh the saving. A prepared mount, a parts discount or a different route changes the calculation.
+
+### What to watch next
+
+Track occupancy, empty returns and missed bonuses as regional connections open. Keep the [current captain](ROADMAP.md#deferred--first-hired-captain) in charge of one ship at a time.

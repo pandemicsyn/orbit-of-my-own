@@ -70,6 +70,6 @@ At the same timestamp, the markets complete their interval, the courier settles 
 
 ## Verification
 
-The [build guide](BUILDING.md) includes the full test commands. The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) follows four seeded calendars for 96 announcements apiece. It flies the funded orders in independent copies, then compares all fifteen stock hulls at each port during forecast, disruption and recovery. Read the [economy notes](ECONOMY_PLAN.md#verification-and-balance) for the sample conditions and limitations.
+The [build guide](BUILDING.md) includes the full test commands. The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) follows four seeded calendars for 96 announcements apiece. It flies the funded orders in independent copies, then compares all eighteen stock hulls at each port during forecast, disruption and recovery. Read the [economy notes](ECONOMY_PLAN.md#verification-and-balance) for the sample conditions and limitations.
 
 The [story catalog](Packages/SpaceTraderKit/Sources/GameContent/WorldStories.swift) and [Salvage dividend pack](Packages/SpaceTraderKit/Sources/GameContent/Resources/SalvageDividend.json) contain durations, affected goods, routes and resolution text. The [art notes](ArtSource/EVENTS.md) link the original illustrations.

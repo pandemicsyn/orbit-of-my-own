@@ -2,9 +2,9 @@
 
 **December 2026.** The [Main Belt](MAIN_BELT.md) is open. A captain can fit a paid supply run between interplanetary departures, follow an ore seam through its lease and compare arrival bonuses before leaving Ceres. The [Mac menu bar](MENU_BAR.md) follows the same captain when the window is closed. An idle day in port lasts one real day.
 
-**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [nine working ports](ArtSource/PORTS.md), [fourteen standard commodities, 130 standing contracts and a project export](ECONOMY_PLAN.md), [fifteen hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [nine working ports](ArtSource/PORTS.md), [fourteen standard commodities, 150 standing contracts and a project export](ECONOMY_PLAN.md), [eighteen hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
-The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [class plan](SHIP_PROGRESSION.md#next-hulls) keeps courier, passenger and freight careers open as ships get more expensive. [Vesta Quiet Works](#start-at-ceres) supplies bearings to two competing workshops. The five solo milestones below all follow **one captain**. Hired pilots are deferred.
+The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [specialist career guide](SHIP_PROGRESSION.md#specialist-careers) keeps courier, passenger and freight careers open as ships get more expensive. [Vesta Quiet Works](#start-at-ceres) supplies bearings to two competing workshops. The five solo milestones below all follow **one captain**. Hired pilots are deferred.
 
 The separate [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) covers permanent changes to trade routes, industries and shipbuilders, starting with a surprise event a captain can commission from an agent.
 
@@ -111,25 +111,25 @@ Game Masters can [write and rehearse follow-ups](ORBIT_CAMPAIGNS.md#follow-a-cap
 
 ## Beta 27 · Ship diversity and specialization
 
-**Which ship do I want to earn my living on?** A courier should be able to reach an epic packet while flying express jobs. A freight captain should have a reason to fill an enclosed deck for several different buyers. Keep one captain at the controls and the other ships where you parked them.
+**Playable.** [Three new ships and twenty standing jobs](SHIPS_AND_STARLINERS.md#choose-a-specialty) give one captain different ways to earn an epic hull. Keep flying your current ship while you save, or visit a distant dealer by Starliner.
 
 ### Start with the work
 
-- **Kite Shrike · medium express courier, Earth-Luna.** A clinic needs its shipment in time for the next shift. A traveler wants the same flight. Weigh the deadline bonus against the room needed for a second paying guest. Offer urgent medical work, priority documents and executive charters.
-- **Meridian Bastion · large heavy freighter, Mars.** Combine industrial orders for different destinations. Show what unloads at each stop, who owns the remaining cargo and what each deadline means for the rest of the trip. Offer chilled agricultural loads to a properly equipped hold. Keep the Gantry and Massif useful on their own routes.
-- **Kite Albatross · epic deep-range packet, Neptune.** Carry diplomatic passengers, dispatches and scarce high-value consignments over long distances. Give the captain a paying return and a reason to try a different burn, fit or route on the way home.
+- **Kite Shrike · Earth-Luna.** Four dialysis machines fill 16 of its 18 units. Chase the clinic’s deadline bonus, bring the patent filings home, or give up hold space for an executive charter.
+- **Meridian Bastion · Mars.** Load hoists for Ceres and chips for Vesta. **Jobs → Find a second buyer** compares both stop orders against the original trip. Check fuel, time to spare and net per day before taking the plan to Flight. The second load stays signed through the first stop.
+- **Kite Albatross · Neptune.** Fly dispatches to Titan or carry pumps to Callisto. Fit a Salon for diplomatic work. Executive and diplomatic clients each have their own return date, so a captain needs other business between visits.
 
 ### Make the fit a business decision
 
-- Keep one builder mount and one utility mount. Compare long-range propulsion, a luxury cabin, refrigerated freight, high-density stowage and a solar sail. Tell the captain what fits, what the conversion displaces, what it costs today and how many comparable flights would recover that cost. Identify routes where it will never pay for itself through fuel savings alone.
-- Give regular shipyard customers prototype evaluation work and an earned special edition. Explain how to qualify and where to collect it. Preserve ordinary purchases, existing discounts and access to previously fitted hardware.
-- Use the [fleet drawings](ArtSource/Studies/Fleet/README.md) for stock hulls, structural conversions and lived-in cutaways. Keep the crew passage, stores, bunks, airlock, dock supports and handling gear clear on every build. Review at the berth, in Ship plans and in the small flight view.
+- Choose a range drive, luxury suite, refrigerated deck, pallet frame or solar sail on a compatible ship. **Route check** compares the same cargo and crossing, including fuel, travel time and how many trips would recover the installation cost from fuel alone.
+- Earn **Trusted** standing for a builder’s optional evaluation. After delivery, choose one matching ship for a numbered factory edition and a prepared system mount. The register remembers the issue after a sale.
+- Review [the fleet](ArtSource/Studies/Fleet/README.md) in Ship plans. The new hulls have their own cutaways, fitted assemblies and cabin audio.
 
 ### Release checks
 
-1. Fly paid loads both ways before committing to the art. Compare stock and fitted profit per departure and per game day with existing ships, across several starting dates. Include loading cash, service, missed bonuses and thin returns. Keep the [roughly 20-hour mixed-play goal](SHIP_PROGRESSION.md#buying-the-next-ship) for a first epic ship.
-2. Play the courier, the multi-stop freight run and the outer route in the Mac app. Check the break-even estimate against the actual receipts. Compare a standing run with the same time spent away. A private prototype invitation remains the captain’s choice.
-3. Open older careers with signed freight, installed packs, parked ships and active or paused orders. Check the register, save and reload after a conversion, then fly a paying job. Ship one signed Apple silicon prerelease through GitHub and Sparkle.
+- [Career trials](SHIP_PROGRESSION.md#specialist-careers) reached a first epic in a median 22 h 10 min on express work and 20 h 4 min on heavy freight. These estimates use mixed speeds and time at each stop.
+- Flew 96 stock and converted legs over four start dates. The Mac walkthrough delivered the clinic equipment, cleared both industrial buyers through a reload and flew both diplomatic charters. Three six-leg orders settled identically live and away.
+- Reopened 45 beta 26 checkpoints including paused and in-flight careers. All survived another save and reload. The five replay scenarios differed only in the new postings. A previously filed design can keep its name when a new factory model shares it.
 
 ## After beta 27
 
@@ -231,7 +231,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Sound and arrival calls
 
-**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The fifteen ships and the Starliner each have their own cabin sound. The sound moves in real time, even at ×100.
+**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The eighteen ships and the Starliner each have their own cabin sound. The sound moves in real time, even at ×100.
 
 - The nine stations have distinct ambience and short radio signatures. Crane pickups, ore pours, pumps, trains and workshop sounds follow the visible work. A passenger hears the terminal while waiting and the liner after boarding.
 - Keys give a short digital tick. Trades, refusals, departures, docking, price alerts, mail and stopped orders have distinct cues. Arrival text appears in the voyage statement or the Starliner concourse. An offline return plays at most one summary.
@@ -246,7 +246,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **One outfitter.** Pick a build in [Ship plans](SHIPS_AND_STARLINERS.md#inspect-a-ship) and open it in Refit. Builder and utility choices share one preview, loaded route comparison, price and confirmation. Each window keeps its own selection, job and trade ticket when returning from a flight plan.
 
-**Ship plans are playable.** All 15 hulls have their own exterior assemblies and pressure sections. The [inspector](SHIPS_AND_STARLINERS.md#inspect-a-ship) covers 135 builds, 71 room details and a common length scale. [Registered drawings](ArtSource/Studies/Fleet/README.md#exporting-for-the-game) drive the shop, the working dock and the flight marker.
+**Ship plans are playable.** All 18 hulls have their own exterior assemblies and pressure sections. The [inspector](SHIPS_AND_STARLINERS.md#inspect-a-ship) covers 162 builds, 92 room details and a common length scale. [Registered drawings](ArtSource/Studies/Fleet/README.md#exporting-for-the-game) drive the shop, the working dock and the flight marker.
 
 **Playable.** Each hull has a permanent registration and a record of its owners, work, service and modifications. Use [Hangar](SHIPS_AND_STARLINERS.md#make-a-ship-your-own) to name a ship, paint it, inspect lifetime earnings or try a builder system alongside a utility fitting. Compare loaded flights and wear before spending. **Shipyard → Used** shows an inspected local hull beside the cost of a new one. A captain can buy back a recent trade-in with its identity intact.
 
@@ -268,11 +268,11 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The seven additions have distinct shapes and cabin sounds. Fourteen travelers have [individual portraits](ArtSource/Passengers/PROMPTS.md) and seventeen charters for one berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with four jobs that require its external lift frame. The crew loads its visible sling at the dock.
 
-**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on the Pipit, Petrel and Swift, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 130 standing contracts.
+**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every general charter on the Pipit, Petrel and Swift, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) covers the original 130 standing contracts. The [specialist trials](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/SpecialistLineTests.swift) cover the new 20.
 
 ### Trading up
 
-**Playable.** [Five price tiers](SHIPS_AND_STARLINERS.md#where-to-buy) span an issued packet to the Massif and Leviathan. The first purchase opens after 25 paid trips. New and used yards share that counter. [Late-game prices](SHIP_PROGRESSION.md#buying-the-next-ship) aim for roughly 20 hours of play to a first epic ship with a mix of normal and accelerated flights. A captain can skip tiers, choose a used ship or keep the old one. The flight plan shows how much time is left on a contract and its bonuses.
+**Playable.** [Five price tiers](SHIPS_AND_STARLINERS.md#where-to-buy) span an issued packet to the Massif, Albatross and Leviathan. The first purchase opens after 25 paid trips. New and used yards share that counter. [Late-game prices](SHIP_PROGRESSION.md#buying-the-next-ship) aim for roughly 20 hours of play to a first epic ship with a mix of normal and accelerated flights. A captain can skip tiers, choose a used ship or keep the old one. The flight plan shows how much time is left on a contract and its bonuses.
 
 ### Passenger transport
 
@@ -280,7 +280,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Verified.** The [passenger survey](SHIP_PROGRESSION.md#passenger-service) follows a Pipit captain into both new hulls and compares the trade-in with keeping the shuttle. The [tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/PassengerTests.swift) cover a quiet return, a missed connection, a strike after signing, cargo sales and a two-leg trip through a cold start.
 
-**Next hulls.** The [class plan](SHIP_PROGRESSION.md#next-hulls) leaves room for a higher-tier courier, a larger freighter and a deep-range packet. Check occupancy and thin returns before increasing cabin capacity.
+**Specialist work.** [Express, line freight and deep-range careers](SHIP_PROGRESSION.md#specialist-careers) now pay for three different classes of ship. Check occupancy and thin returns before increasing cabin capacity.
 
 ## Deferred · First hired captain
 

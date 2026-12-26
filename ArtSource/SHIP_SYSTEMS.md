@@ -2,6 +2,8 @@
 
 Eight original transparent cutouts created with the built-in imagegen tool on 14 December 2026. The single-resolution PNGs in the asset catalog are the originals. The icons illustrate loose units. The refit buttons show each [installed assembly](#installed-equipment) on the selected ship.
 
+The [five specialist icons](Studies/Fleet/Art/specialists.png) come from one [equipment study](Studies/Fleet/Art/specialists.json). The Shrike, Bastion and Albatross each use their own [registered builds](Studies/Fleet/README.md) to show the installation on the ship.
+
 ## Common prompt
 
 Create one original transparent inventory sprite for a ship upgrade in a commercial space-trading game. Stylized industrial pixel art with the feel of a carefully hand-placed 128 x 88 pixel illustration scaled up, crisp stair-stepped edges, chunky panels, deep blue-black outline, top-left ivory highlights, worn metal, convincing joints and a few tiny cyan status pixels. In three-quarter side perspective from slightly above, long axis horizontal from rear left toward forward right. Center a SINGLE complete compact piece of bolt-on industrial hardware in full view, about 85 percent of the wide landscape canvas, surrounded by a little true alpha padding on all sides. Strong and instantly distinct silhouette readable as a tiny icon. Isolate on a genuinely transparent background. No ship, cabin, environment, floor, shadow on ground, characters, exhaust, lettering, text, numbers, logo, badge, frame, watermarks or UI.

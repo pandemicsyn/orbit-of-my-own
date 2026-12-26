@@ -634,6 +634,37 @@ PLAY
 done
 ```
 
+## Specialist careers (beta 27)
+
+Use disposable, licensed fixtures at the local dealers with enough working capital and no active orders. The Job identifiers below use the lane prefix because the board refresh changes the posting ID. Wait for a new preview before pressing Fly. Prices, deadlines and even the better first stop depend on the date.
+
+- **Shrike at Earth-Luna.** Press `#dock.jobs`, then `#job.board:express.dialysis*` and `#job.preview`. Record the net, press `#plan.fly`, reload in transit and advance to arrival. The four machines paid 1,021 cr net on the reference flight.
+- **Bastion on Mars.** A stock deck can take both buyers. Compare the displayed net to the two receipts together. In the reference run, Ceres paid 7,157 cr net and Vesta paid 8,436 cr net. After the reload, 24 microchips should still be signed for Vesta if Ceres was first.
+
+```text
+size 1900x1100
+press #dock.jobs
+press #job.board:line.hoists*
+press #job.pair.find
+timeout 30
+waitfor #job.pair.adopt
+snap pair
+press #job.pair.adopt
+waitfor #plan.fly
+press #plan.fly
+advance arrival
+snap first-receipt
+reload
+state
+press #dock.plan
+waitfor #plan.fly
+press #plan.fly
+advance arrival
+snap second-receipt
+```
+
+- **Albatross at Neptune.** In `#ship.outfitter`, preview `#refit.system.sunfoil` and open `#refit.trial` to inspect the route cost. In a separate run fit `#refit.system.salon`, reload and fly `#job.board:packet.envoy*` to Titan and `#job.board:packet.accord*` back. Verify separate fares, both receipts and the first client's next eligible day. The original job should still be absent on an immediate return.
+
 ## Captain library
 
 `start library`, as the first action, replaces the run's own seed-31 captain with the game's
