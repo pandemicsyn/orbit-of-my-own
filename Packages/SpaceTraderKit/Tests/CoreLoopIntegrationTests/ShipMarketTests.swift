@@ -101,13 +101,20 @@ struct ShipMarketTests {
         try yard.send(.advanceTime(to: end))
         yard.reject(.purchase(new), .dealerUnavailable)
         let models = yard.catalog.hullsByPrice.filter { $0.builder == .meridian }
-        #expect(models.count == 4)
+        #expect(models.count == 5)
+        #expect(models.contains { $0.id == .bastion })
         for hull in models {
             #expect(hull.factoryPorts(on: end).isEmpty)
             #expect(hull.availability(at: end) == .independent)
             #expect(hull.serviceProvider(on: end) == (hull.id == line.original ? line.serviceName : "Outer Rail Cooperative"))
             #expect(!hull.canFileSeries(on: end))
-            #expect(yard.catalog.suppliers(of: .relay, for: hull, on: end) == [ceres, callisto])
+            let supported: [ShipSystem] = hull.id == .bastion ? [.coldDeck, .highBay] : [.stacker, .relay]
+            #expect(hull.systems == supported)
+            for system in supported {
+                #expect(yard.catalog.suppliers(of: system, for: hull, on: end) == [ceres, callisto])
+            }
+            let incompatible: ShipSystem = hull.id == .bastion ? .relay : .coldDeck
+            #expect(yard.catalog.suppliers(of: incompatible, for: hull, on: end).isEmpty)
             #expect(yard.state.usedShips(at: callisto, catalog: yard.catalog).contains { $0.ship.hull == hull.id && $0.isLeaseReturn })
         }
         #expect(yard.ship == owned)

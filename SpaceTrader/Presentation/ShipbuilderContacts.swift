@@ -785,7 +785,7 @@ private struct UnlockChips: View {
         InstrumentLabel("Unlocks")
         ForEach(yards, id: \.self) { port in
             chip("\(catalog.portName(port)) parts counter", icon: "wrench.and.screwdriver.fill", tone: builder.livery)
-                .help("\(catalog.portName(port)) will sell \(builder.systems.map(\.spec.name).joined(separator: " and ")) for your \(builder.short) hulls.")
+                .help("Unlock a \(builder.short) parts counter at \(catalog.portName(port)). Stock depends on the model and factory supply.")
         }
         if let privilege {
             chip(StandingTerms.chip(privilege) + (adds ? "" : " · already yours"), icon: "plus.diamond.fill",

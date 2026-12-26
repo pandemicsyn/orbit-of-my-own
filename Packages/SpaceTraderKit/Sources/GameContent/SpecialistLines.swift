@@ -37,19 +37,20 @@ extension ShippingNetwork {
     var specialistLines: [FreightLane] {
         let chips = CommodityID(rawValue: "commodity.chips")
         return [
-            // Express post and private charters
+            // Premiums pay for a difficult intercept. The common round trip
+            // also has room for a public fare, even on the stock courier.
             FreightLane("Clinic dialysis machines", id: "express.dialysis", from: earth, to: mars, cargo: machinery,
-                        quantity: 4, reserve: 175, payment: 3_120, days: 42, earlyDays: 23, earlyBonus: 620,
-                        priorityDays: 16, priorityBonus: 1_480, requires: [.expressPost]),
+                        quantity: 4, reserve: 175, payment: 2_010, days: 42, earlyDays: 23, earlyBonus: 420,
+                        priorityDays: 16, priorityBonus: 1_350, requires: [.expressPost]),
             FreightLane("Sealed patent filings", id: "express.patents", from: mars, to: earth, cargo: mail,
-                        quantity: 12, reserve: 118, payment: 2_850, days: 48, earlyDays: 22, earlyBonus: 560,
-                        priorityDays: 16, priorityBonus: 1_320, requires: [.expressPost, .secureMail]),
+                        quantity: 12, reserve: 118, payment: 1_810, days: 48, earlyDays: 22, earlyBonus: 360,
+                        priorityDays: 16, priorityBonus: 960, requires: [.expressPost, .secureMail]),
             FreightLane("Freeport landing permits", id: "express.permits", from: earth, to: callisto, cargo: mail,
-                        quantity: 14, reserve: 113, payment: 4_130, days: 90, earlyDays: 40, earlyBonus: 890,
-                        priorityDays: 26, priorityBonus: 1_770, requires: [.expressPost, .secureMail]),
+                        quantity: 14, reserve: 113, payment: 2_820, days: 90, earlyDays: 40, earlyBonus: 575,
+                        priorityDays: 26, priorityBonus: 1_250, requires: [.expressPost, .secureMail]),
             FreightLane("Jovian mine deeds", id: "express.deeds", from: callisto, to: earth, cargo: mail,
-                        quantity: 12, reserve: 116, payment: 4_260, days: 93, earlyDays: 42, earlyBonus: 820,
-                        priorityDays: 28, priorityBonus: 1_830, requires: [.expressPost, .secureMail]),
+                        quantity: 12, reserve: 116, payment: 2_620, days: 93, earlyDays: 42, earlyBonus: 555,
+                        priorityDays: 28, priorityBonus: 1_210, requires: [.expressPost, .secureMail]),
             FreightLane("Executive charter · Postal board", id: "express.board", from: earth, to: mars, cargo: mail,
                         quantity: 6, reserve: 109, payment: 4_260, days: 56, earlyDays: 23, earlyBonus: 480,
                         priorityDays: 15, priorityBonus: 960, requires: [.luxuryCabin, .expressPost], passenger: .init(
@@ -65,30 +66,31 @@ extension ShippingNetwork {
                             arrival: "See that crowd at the rail? Three of them start their first watch tonight."
                         )),
 
-            // Industrial and agricultural lines
+            // Together the Ceres and Vesta buyers fill a stock Bastion.
+            // Their combined margin rewards planning the extra delivery.
             FreightLane("North Cut hoists", id: "line.hoists", from: mars, to: ceres, cargo: machinery,
-                        quantity: 22, reserve: 124, payment: 10_150, days: 285, earlyDays: 201, earlyBonus: 940,
+                        quantity: 22, reserve: 124, payment: 9_060, days: 285, earlyDays: 201, earlyBonus: 940,
                         priorityDays: 139, priorityBonus: 1_740, requires: [.lineFreight]),
             FreightLane("Saw control chips", id: "line.controls", from: mars, to: vesta, cargo: chips,
-                        quantity: 24, reserve: 150, payment: 9_580, days: 495, earlyDays: 320, earlyBonus: 940,
+                        quantity: 24, reserve: 150, payment: 9_220, days: 495, earlyDays: 320, earlyBonus: 940,
                         priorityDays: 155, priorityBonus: 1_680, requires: [.lineFreight]),
             FreightLane("Arcadia conductors", id: "line.conductors", from: ceres, to: mars, cargo: .init(rawValue: "commodity.metals"),
-                        quantity: 52, reserve: 182, payment: 10_950, days: 295, earlyDays: 214, earlyBonus: 910,
+                        quantity: 52, reserve: 182, payment: 8_750, days: 295, earlyDays: 214, earlyBonus: 910,
                         priorityDays: 150, priorityBonus: 1_770, requires: [.lineFreight]),
             FreightLane("Wafer cassettes", id: "line.wafers", from: vesta, to: mars, cargo: .init(rawValue: "commodity.silicon"),
-                        quantity: 78, reserve: 180, payment: 10_180, days: 290, earlyDays: 211, earlyBonus: 980,
+                        quantity: 78, reserve: 180, payment: 7_850, days: 290, earlyDays: 211, earlyBonus: 980,
                         priorityDays: 148, priorityBonus: 1_860, requires: [.lineFreight]),
             FreightLane("Arcadia station batteries", id: "line.batteries", from: mars, to: earth, cargo: cells,
-                        quantity: 118, reserve: 198, payment: 11_450, days: 242, earlyDays: 138, earlyBonus: 990,
+                        quantity: 118, reserve: 198, payment: 9_700, days: 242, earlyDays: 138, earlyBonus: 990,
                         priorityDays: 97, priorityBonus: 1_710, requires: [.lineFreight]),
             FreightLane("Chilled orchard harvest", id: "line.harvest", from: earth, to: mars, cargo: food,
-                        quantity: 42, reserve: 194, payment: 10_240, days: 181, earlyDays: 108, earlyBonus: 1_270,
+                        quantity: 42, reserve: 194, payment: 9_050, days: 181, earlyDays: 108, earlyBonus: 1_270,
                         priorityDays: 76, priorityBonus: 2_180, requires: [.lineFreight, .refrigeration]),
             FreightLane("Lunar grid processors", id: "line.grid", from: mars, to: earth, cargo: chips,
-                        quantity: 58, reserve: 165, payment: 18_960, days: 265, earlyDays: 148, earlyBonus: 1_260,
+                        quantity: 58, reserve: 165, payment: 17_280, days: 265, earlyDays: 148, earlyBonus: 1_260,
                         priorityDays: 107, priorityBonus: 2_230, requires: [.lineFreight]),
             FreightLane("Packed field rations", id: "line.rations", from: earth, to: mars, cargo: food,
-                        quantity: 57, reserve: 189, payment: 9_640, days: 240, earlyDays: 147, earlyBonus: 930,
+                        quantity: 57, reserve: 189, payment: 7_990, days: 240, earlyDays: 147, earlyBonus: 930,
                         priorityDays: 102, priorityBonus: 1_610, requires: [.lineFreight]),
 
             // Deep-range packets
