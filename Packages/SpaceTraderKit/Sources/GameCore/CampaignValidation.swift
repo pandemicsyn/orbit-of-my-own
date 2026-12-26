@@ -105,6 +105,7 @@ private extension Campaign.Trigger {
         if let hull = collected, catalog.hulls[ShipHullID(rawValue: hull)] == nil {
             throw ContentError(field + ".collected", "Unknown or pack-supplied ship model. Use a hull the game supplies from get_universe.")
         }
+        var customer: CommissionDefinition?
         if let terms = commission {
             guard let job = catalog.registry?.commission(CaptainCommission(rawValue: terms.id)) else {
                 throw ContentError(field + ".commission.id", "Unknown private commission.")
@@ -112,11 +113,10 @@ private extension Campaign.Trigger {
             if let count = terms.deliveries, !(1...job.limit).contains(count) {
                 throw ContentError(field + ".commission.deliveries", "Choose 1–\(job.limit) deliveries for this customer.")
             }
-            if let origin, let registry = catalog.registry,
-               let allowed = registry.origins(for: .received(job.unlockedBy)), !allowed.contains(origin) {
-                throw ContentError(field + ".origin", "Only \(allowed.map(\.rawValue).sorted().joined(separator: " or ")) captains can work for this customer.")
-            }
+            customer = job
         }
+        // The one origin this gate allows, stated or implied by a verified story.
+        var effective = origin
         if let life = personal {
             // Local arc IDs only. The bundled edition is the single source.
             guard let owner = CaptainLives.origins[life.story], let story = catalog.personalCampaign(life.story) else {
@@ -127,6 +127,21 @@ private extension Campaign.Trigger {
             }
             if let origin, origin != owner {
                 throw ContentError(field + ".origin", "Only \(owner.rawValue) captains receive the \(life.story) story.")
+            }
+            effective = owner
+        }
+        if let job = customer, let registry = catalog.registry,
+           let allowed = registry.origins(for: .received(job.unlockedBy)) {
+            let names = allowed.map(\.rawValue).sorted().joined(separator: " or ")
+            if allowed.isEmpty {
+                throw ContentError(field + ".commission.id", "No captain can earn this customer's work.")
+            }
+            if let only = effective, !allowed.contains(only) {
+                if origin != nil {
+                    throw ContentError(field + ".origin", "Only \(names) captains can work for this customer.")
+                }
+                throw ContentError(field + ".commission.id",
+                                   "Only \(names) captains can work for this customer, and the \(personal?.story ?? "") story reaches only \(only.rawValue) captains.")
             }
         }
     }

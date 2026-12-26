@@ -171,6 +171,8 @@ struct CareerConditionTests {
             ["commission": ["id": "vale", "deliveries": 3]], ["personal": ["story": "family", "result": "both-boats"]],
             ["personal": ["story": "belt", "result": "split-terms"], "origin": "beltRat"],
             ["commission": ["id": "family"], "origin": "ownName"], ["commission": ["id": "vale"], "origin": "beltRat"],
+            ["commission": ["id": "family"], "personal": ["story": "family", "result": "both-boats"]],
+            ["commission": ["id": "vale"], "personal": ["story": "belt", "result": "regular-money"]],
             ["paidTrips": 40, "collected": "hull.cicada", "origin": "beltRat"]
         ]
         for gate in accepted { _ = try base.installingContent(pack([errand("note", when: gate)])) }
@@ -187,6 +189,12 @@ struct CareerConditionTests {
             (["personal": ["story": "family", "result": "both-boats"], "origin": "beltRat"], "when.origin"),
             (["personal": ["story": "watch", "result": "station-kept"], "origin": "ownName"], "when.origin"),
             (["commission": ["id": "family"], "origin": "beltRat"], "when.origin"),
+            // No stated origin, but the story implies one the customer never meets.
+            (["commission": ["id": "family"], "personal": ["story": "belt", "result": "regular-money"]], "when.commission.id"),
+            (["commission": ["id": "family", "deliveries": 1], "personal": ["story": "watch", "result": "station-kept"]], "when.commission.id"),
+            // A malformed story still reports at its own field first.
+            (["commission": ["id": "family"], "personal": ["story": "rival", "result": "regular-money"]], "when.personal.story"),
+            (["commission": ["id": "invented"], "personal": ["story": "belt", "result": "regular-money"]], "when.commission.id"),
             (["collectedHull": "hull.mule"], "when.collectedHull"),
             (["commission": ["id": "vale", "stage": "trusted"]], "commission.stage"),
             (["personal": ["story": "family"]], "personal.result")
@@ -196,6 +204,10 @@ struct CareerConditionTests {
                 try base.installingContent(pack([errand("note", when: gate)]))
             } throws: { ($0 as? ContentError)?.field.hasSuffix(field) == true }
         }
+        #expect {
+            try base.installingContent(pack([errand("note", when: [
+                "commission": ["id": "family"], "personal": ["story": "belt", "result": "regular-money"]])]))
+        } throws: { ($0 as? ContentError)?.detail.contains("belt story reaches only beltRat") == true }
         // Without the native stories the reference is simply unknown.
         var bare = base
         bare.lives = nil
