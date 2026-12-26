@@ -14,7 +14,7 @@
         "paidTrips": 30
       },
       "contacts": [
-        { "id": "imani", "name": "Imani Vale", "role": "Water allotment clerk, Ceres Mining One" },
+        { "id": "imani", "name": "Imani Vale", "role": "Port controller, Ceres Mining One" },
         { "id": "dax", "name": "Dax Morrow", "role": "Night-shift dock chief, Ceres Mining One" }
       ],
       "steps": [
@@ -102,7 +102,7 @@
       "title": "A year on nights",
       "when": { "ending": { "campaign": "bigger-berth", "result": "crew-first" } },
       "contacts": [
-        { "id": "dax", "name": "Dax Morrow", "role": "Dock chief, Ceres Mining One" }
+        { "id": "dax", "name": "Dax Morrow", "role": "Night-shift dock chief, Ceres Mining One" }
       ],
       "steps": [
         {
