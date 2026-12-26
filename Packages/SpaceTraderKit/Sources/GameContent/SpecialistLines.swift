@@ -14,21 +14,21 @@ extension ShippingNetwork {
                 description: "Rush dialysis equipment to Mars and bring the patent filings home. A private salon makes room for a second guest.",
                 hold: 18, tank: 120, price: 185_000, dealers: [earth], capabilities: [.secureMail, .expressPost],
                 passengerSeats: 1, dryMass: 73, driveRating: 107, coastBias: -0.76, expressCost: 1.04,
-                design: .init(plan: .shrike, plating: .ceramic, cabin: .courier), systems: [.horizon, .salon]
+                design: .init(plan: .shrike, plating: .ceramic, cabin: .express), systems: [.horizon, .salon]
             ),
             ShipHullDefinition(
                 id: .bastion, displayName: "Bastion", builder: .meridian, tier: .large, role: "Line freighter",
                 description: "Load hoists for Ceres and control chips for Vesta together on Mars. The enclosed deck can take refrigeration for orchard work.",
                 hold: 160, tank: 158, price: 1_400_000, dealers: [mars], capabilities: [.lineFreight],
                 burns: [.economy, .standard], dryMass: 274, driveRating: 226, coastBias: 0.83,
-                design: .init(plan: .bastion, plating: .cobalt, cabin: .carrier), systems: [.coldDeck, .highBay]
+                design: .init(plan: .bastion, plating: .cobalt, cabin: .lineFreight), systems: [.coldDeck, .highBay]
             ),
             ShipHullDefinition(
                 id: .albatross, displayName: "Albatross", builder: .kite, tier: .epic, role: "Deep-range packet",
                 description: "Run sealed dispatches from Neptune to Titan and carry processors back. Two guests can cross the outer system with you.",
                 hold: 26, tank: 220, price: 5_000_000, dealers: [neptune], capabilities: [.secureMail, .expressPost, .deepPacket],
                 passengerSeats: 2, dryMass: 112, driveRating: 177, coastBias: -0.82, expressCost: 1.08,
-                design: .init(plan: .albatross, plating: .ceramic, cabin: .touring), systems: [.sunfoil, .salon]
+                design: .init(plan: .albatross, plating: .ceramic, cabin: .diplomatic), systems: [.sunfoil, .salon]
             )
         ]
     }

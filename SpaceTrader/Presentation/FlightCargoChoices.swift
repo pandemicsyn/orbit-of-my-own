@@ -27,7 +27,7 @@ struct FlightCargoChoices: View {
             let planned = goods.reduce(into: ship.freeCargo) { $0[$1.item, default: 0] += $1.quantity }
             let jobs = store.state.board.offers.filter {
                 $0.origin == store.state.player.currentStation && $0.destination == destination &&
-                $0.lane.accepts(store.catalog.hulls[ship.hull]) &&
+                $0.lane.accepts(store.catalog.hulls[ship.hull], on: ship) &&
                 $0.isOpen(at: store.state.currentTime) && planned[$0.commodity, default: 0] >= $0.quantity
             }
             if !jobs.isEmpty || offer != nil {
