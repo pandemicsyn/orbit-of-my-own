@@ -77,6 +77,7 @@ extension GameState {
                 try advanceStock(to: stamp, catalog: catalog)
                 expireSupply()
                 if !isTravelling, pendingCommission == nil, queuedEpisode == nil, master?.automatic != true,
+                   catalog.registry.map({ captain?.awaitsEditions(in: $0) != true }) ?? true,
                    nextCampaignBoundary(catalog: catalog) == nil,
                    let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
                    time.elapsedSeconds - stamp.elapsedSeconds > 2 * WorldCalendar.cycleSeconds {
@@ -105,6 +106,7 @@ extension GameState {
         }
         world = calendar
         recordEpisode(in: calendar)
+        rememberEdition(calendar, catalog: catalog)
         if let event = calendar.history.first, event.announcedAt == currentTime {
             if let reserved, event.source == reserved.source,
                let index = commissions?.firstIndex(where: { $0.source == event.source }) {
