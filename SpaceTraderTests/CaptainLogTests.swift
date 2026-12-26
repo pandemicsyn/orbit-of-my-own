@@ -63,7 +63,9 @@ struct CaptainLogTests {
     /// An Under My Own Name career after its sixth paid trip: the signed
     /// first dispatch, then spot trades between Ceres and Mars. The family
     /// arc of the game's own correspondence is open and unread.
-    private func lives(guest: Data? = nil) throws -> GameStore {
+    /// An Own Name career on a fixed clock whose family letter is open.
+    /// AgentLinkTests reads it as a captain with private story progress.
+    func lives(guest: Data? = nil) throws -> GameStore {
         let base = GameStore(scenario: GameContent.newCareer, repository: nil, clock: LogClock(),
                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
         let registry = try #require(base.catalog.registry)

@@ -338,6 +338,8 @@ struct AgentLinkTests {
         let link = store.agentLink
         let original = store.state
         #expect(link.access == .off)
+        // The unlicensed fixture has no merchant registry or personal stories.
+        try #require(store.catalog.registry == nil && store.catalog.personalCampaigns.isEmpty)
         for level in AgentAccess.allCases {
             try link.change(to: level, store: store, path: path)
             let view = try await send(.observe, to: store)
@@ -348,10 +350,8 @@ struct AgentLinkTests {
                                               "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries", "factories",
                                               "builders", "builderChanges", "shipDesigns", "settlements", "workshops", "passengerRoutes", "starliners",
                                               "commissions", "personalStories"])
-                // This unlicensed fixture has no merchant registry or personal
-                // stories, so it lists no career references at all. The signed
-                // career in careerReferencesListTheCatalogNeverProgress covers them.
-                #expect(store.catalog.registry == nil && store.catalog.personalCampaigns.isEmpty)
+                // No career references here. Signed careers in
+                // careerReferencesListTheCatalogNeverProgress cover them.
                 #expect((visible["commissions"] as? [Object])?.isEmpty == true)
                 #expect((visible["personalStories"] as? [Object])?.isEmpty == true)
                 let models = try #require(visible["hulls"] as? [Object])
@@ -439,10 +439,19 @@ struct AgentLinkTests {
     @Test func careerReferencesListTheCatalogNeverProgress() async throws {
         var scenario = GameContent.newCareer
         scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
-        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        let quiet = GameStore(scenario: scenario, repository: log, clock: wall)
+        // A signed dockworker with one paid delivery and no story of their own,
+        // and an Own Name captain six paid trips in with the family letter open.
+        #expect(quiet.state.captain != nil && quiet.state.ledger.paidTrips > 0 && quiet.state.personalRuns.isEmpty)
+        let family = try CaptainLogTests().lives()
+        #expect(family.state.personalRun("family")?.active != nil)
+        for store in [quiet, family] { try await expectCatalogReferences(store) }
+    }
+
+    /// Every non-off role reads commissions and personal stories exactly as
+    /// the factory catalog defines them, whatever this captain has done.
+    private func expectCatalogReferences(_ store: GameStore) async throws {
         let link = store.agentLink, original = store.state
-        // A signed captain with a paid delivery behind them.
-        #expect(original.captain != nil && original.ledger.paidTrips > 0)
         // Expected entries come from the factory catalog alone, so any
         // captain-specific value or extra key would fail the comparison.
         let factory = GameContent.newCareer.catalog
