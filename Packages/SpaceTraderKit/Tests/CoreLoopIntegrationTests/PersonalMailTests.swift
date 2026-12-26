@@ -207,10 +207,27 @@ struct PersonalMailTests {
         try run.mailReload(days: 30)
         #expect(!run.flagged)
 
-        // Declining a letter never read still leaves its request unread.
-        var unread = try OrderTestRun.mailCareer()
-        try unread.send(.declineCampaign("orbit.lives/family", step: "invoice"))
-        #expect(unread.flagged && unread.mail == [invoiceRequest])
+        // Answering a request anywhere, such as the Inbox, means it was read,
+        // without opening the log or touching the ordinary letters.
+        var elsewhere = try OrderTestRun.mailCareer()
+        let ordinary = try #require(elsewhere.state.captain?.readCount)
+        #expect(elsewhere.mail == [invoiceRequest])
+        try elsewhere.send(.declineCampaign("orbit.lives/family", step: "invoice"))
+        #expect(elsewhere.mail.isEmpty && elsewhere.state.captain?.unreadPersonalLetters == 0)
+        #expect(elsewhere.state.captain?.readCount == ordinary)
+        try elsewhere.mailReload()
+        #expect(elsewhere.mail.isEmpty)
+    }
+
+    @Test func aPackDispatchLeavesThePersonalReceiptAlone() throws {
+        let catalog = try bare.installingContent(GameContent.familyBusiness())
+        var run = try OrderTestRun.mailCareer(catalog: catalog)
+        #expect(run.state.campaigns.map(\.id) == ["arcadia.family/pump"])
+        try run.send(.readCaptainLog)
+        #expect(!run.flagged && run.mail.isEmpty && run.state.captain?.personalMail == nil)
+        let before = run.state
+        try run.mailReload(base: catalog)
+        #expect(run.state == before)
     }
 
     @Test func aDeliveryReplyAndTheDelayedFollowUpEachArriveAsNewMail() throws {
@@ -250,6 +267,27 @@ struct PersonalMailTests {
         #expect(!run.flagged)
     }
 
+    @Test func theFollowUpArrivesTheSameInPlayAndAway() throws {
+        var start = try OrderTestRun.mailCareer()
+        try start.send(.readCaptainLog)
+        try start.flyResponse(try #require(start.state.campaignOffers.first))
+        for _ in 0..<120 where start.state.activeJourney == nil { try start.send(.advanceTime(to: start.now.addingDays(1))) }
+        try start.send(.advanceTime(to: try #require(start.state.activeJourney?.arrivesAt)))
+        try start.send(.setPaused(false))
+        let end = start.now.addingDays(31)
+
+        var live = start
+        while live.now < end { try live.send(.advanceTime(to: min(end, live.now.addingDays(5)))) }
+        var away = start
+        try away.mailReload(days: 31)
+        var split = start
+        try split.send(.advanceTime(to: start.now.addingDays(10)))
+        try split.mailReload(days: 21)
+        for other in [away, split] { #expect(other.state == live.state) }
+        #expect(live.family?.active?.id == "season")
+        #expect(live.mail == [invoiceReply, seasonRequest], "The reply and the follow-up both wait for the log.")
+    }
+
     @Test func readingWhilePausedClearsMailWithoutTouchingThePause() throws {
         var run = try OrderTestRun.mailCareer()
         try run.send(.setPaused(true))
@@ -282,6 +320,13 @@ struct PersonalMailTests {
         #expect(legacy.flagged && legacy.mail == [invoiceRequest])
         try legacy.send(.readCaptainLog)
         #expect(legacy.state == run.state)
+
+        // An earlier save with an answered story shows only the reply as new.
+        var answered = run
+        try answered.send(.declineCampaign("orbit.lives/family", step: "invoice"))
+        answered.state.captain?.personalMail = nil
+        try answered.mailReload()
+        #expect(answered.mail.isEmpty)
 
         // A receipt that disagrees with history is derived again, never trusted or rejected.
         var damaged = run

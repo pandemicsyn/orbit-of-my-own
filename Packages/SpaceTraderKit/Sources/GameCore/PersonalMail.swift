@@ -32,6 +32,14 @@ extension CampaignRun {
             return [request, PersonalMailItem(run: id, visit: index, step: visit.id, part: .reply)]
         }
     }
+
+    /// Letters the captain has necessarily read: everything up to the
+    /// request of the latest visit they answered by declining or delivering,
+    /// wherever they answered it. A reply that follows stays new.
+    var answeredLetters: Int {
+        guard let last = visits.lastIndex(where: { [.declined, .delivered].contains($0.decision?.reason) }) else { return 0 }
+        return letters.firstIndex { $0.visit == last && $0.part == .request }.map { $0 + 1 } ?? 0
+    }
 }
 
 /// A read receipt for the built-in personal correspondence, kept beside the
@@ -53,14 +61,16 @@ extension CaptainRecord {
     /// Personal letters, requests and replies, still unread.
     public var unreadPersonalLetters: Int { personalMail?.unread ?? 0 }
 
-    /// Absent until the first personal letter, like any earlier save.
-    mutating func notePersonalMail(_ received: [String: Int]) {
+    /// Absent until the first personal letter, like any earlier save. A
+    /// count is never above what arrived and never below what was answered.
+    mutating func notePersonalMail(_ received: [String: Int], answered: [String: Int]) {
         var mail = personalMail ?? PersonalMailReceipt()
         mail.received = received
-        mail.read = mail.read.reduce(into: [:]) { read, run in
-            if let count = received[run.key], min(run.value, count) > 0 { read[run.key] = min(run.value, count) }
+        mail.read = received.reduce(into: [:]) { read, run in
+            let count = max(min(mail.read[run.key, default: 0], run.value), min(answered[run.key, default: 0], run.value))
+            if count > 0 { read[run.key] = count }
         }
-        personalMail = mail.received.isEmpty && mail.read.isEmpty ? nil : mail
+        personalMail = mail.received.isEmpty ? nil : mail
     }
 
     mutating func markPersonalMailRead() {
@@ -73,16 +83,17 @@ extension CaptainRecord {
 extension GameState {
     /// Bring the captain's receipt up to date with the personal history.
     /// Called whenever that history changes and once at every restore, so
-    /// play, offline advancement and a reload agree. Never marks a letter
-    /// read and never marks a letter already read as new again.
+    /// play, offline advancement and a reload agree. Marks a letter read
+    /// only when the captain has answered it, and never marks a letter
+    /// already read as new again.
     mutating func notePersonalMail() {
         guard captain != nil else { return }
-        var received: [String: Int] = [:]
-        for run in personalRuns {
-            let count = run.letters.count
-            if count > 0 { received[run.id] = count }
+        var received: [String: Int] = [:], answered: [String: Int] = [:]
+        for run in personalRuns where !run.letters.isEmpty {
+            received[run.id] = run.letters.count
+            answered[run.id] = run.answeredLetters
         }
-        captain?.notePersonalMail(received)
+        captain?.notePersonalMail(received, answered: answered)
     }
 }
 
