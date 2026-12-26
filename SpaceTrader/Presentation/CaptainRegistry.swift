@@ -11,7 +11,6 @@ struct CaptainRegistry: View {
     let openCaptains: () -> Void
     @State private var draft: CaptainLicense
     @State private var hints: Bool
-    @State private var traderStory: CaptainOrigin = .ownName
     @State private var error: String?
     @FocusState private var focus: Field?
     private enum Field { case name, callsign }
@@ -25,7 +24,6 @@ struct CaptainRegistry: View {
         _hints = State(initialValue: store.guide.offerOnSigning)
     }
 
-    private var independent: Bool { draft.origin == .ownName || draft.origin == .offWatch }
     private var earthOnly: Bool { draft.origin == .offWatch }
     private var license: CaptainLicense {
         var copy = draft
@@ -33,7 +31,8 @@ struct CaptainRegistry: View {
         return copy
     }
     private var starter: ShipState? { store.state.startingShip(for: draft.origin, in: store.catalog) }
-    private var wallet: Int { store.state.player.credits + draft.origin.workingCapital }
+    private var wallet: Int { balance(for: draft.origin) }
+    private func balance(for origin: CaptainOrigin) -> Int { store.state.player.credits + origin.workingCapital }
 
     var body: some View {
         GeometryReader { proxy in
@@ -42,7 +41,7 @@ struct CaptainRegistry: View {
             let inset: CGFloat = narrow ? 14 : width < 830 ? 18 : 26
             let photo = min(304, narrow ? min(256, width - 2 * inset) : max(246, (width * 0.315).rounded()))
             let returning = captains?.returnTo != nil
-            let papers: CGFloat = (width < 930 ? 800 : 740) + (returning ? 60 : 0)
+            let papers: CGFloat = (width < 930 ? 1_120 : 1_050) + (returning ? 60 : 0)
             ScrollView {
                 VStack(spacing: 0) {
                     header(width: width)
@@ -81,6 +80,8 @@ struct CaptainRegistry: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
+                    DockRule()
+                    lives(width: width, inset: inset)
                     DockRule()
                     let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
                         AnyLayout(HStackLayout(alignment: .center, spacing: inset))
@@ -151,7 +152,6 @@ struct CaptainRegistry: View {
                 Button {
                     focus = nil
                     draft = registry.randomLicense()
-                    if independent { traderStory = draft.origin }
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "dice.fill").font(.system(size: 19))
@@ -162,7 +162,7 @@ struct CaptainRegistry: View {
                 .buttonStyle(StationKeyStyle(expand: false))
                 .accessibilityLabel("Randomize captain")
                 .accessibilityIdentifier("license.randomize")
-                .consoleHelp("Generate a different captain and background before signing.")
+                .consoleHelp("Draw a different name, callsign, portrait, homeworld and one of the three lives.")
             }
         }
         .padding(.horizontal, narrow ? 14 : 26)
@@ -229,42 +229,7 @@ struct CaptainRegistry: View {
                     .frame(maxWidth: compact ? 133 : 198)
             }
             homeworlds(compact: compact)
-            backgrounds(compact: compact)
-            VStack(alignment: .leading, spacing: 10) {
-                if independent {
-                    HStack(spacing: 5) {
-                        ForEach([CaptainOrigin.offWatch, .ownName], id: \.self) { story in
-                            let chosen = story == draft.origin
-                            Button {
-                                draft.origin = story
-                                traderStory = story
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                    Text(story.title).lineLimit(1).minimumScaleFactor(0.78)
-                                }
-                                .font(.system(size: compact ? 13 : 15, weight: .semibold))
-                                .foregroundStyle(chosen ? PortPalette.keyLight : PortPalette.secondaryInk)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.console)
-                            .accessibilityAddTraits(chosen ? .isSelected : [])
-                            .accessibilityIdentifier("license.story.\(story.rawValue)")
-                            .consoleHelp("Preview this history and its starting ship.")
-                        }
-                    }
-                    .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
-                }
-                Text(draft.origin.story)
-                    .font(.system(size: compact ? 15 : 16))
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                Label(draft.origin.benefit, systemImage: "plus.diamond.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(PortPalette.good)
-            }
+            life(compact: compact)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -319,30 +284,179 @@ struct CaptainRegistry: View {
         }
     }
 
-    private func backgrounds(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            InstrumentLabel("Background")
-            HStack(spacing: compact ? 3 : 6) {
-                ForEach([CaptainOrigin.beltRat, .courier, .dockworker, .corporate, traderStory], id: \.self) { option in
-                    let chosen = draft.origin == option
-                    Button { draft.origin = option } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: option.symbol).font(.system(size: 17, weight: .medium))
-                            Text(option.trade)
-                                .font(.system(size: compact ? 12 : 13, weight: .semibold))
-                                .lineLimit(2).minimumScaleFactor(0.70)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(.horizontal, 3)
-                        .frame(maxWidth: .infinity, minHeight: 69)
-                    }
-                    .buttonStyle(RegistryChoice(selected: chosen))
-                    .accessibilityAddTraits(chosen ? .isSelected : [])
-                    .accessibilityIdentifier("license.background.\(option.trade)")
-                    .consoleHelp("Choose a background to preview your ship, credits and first job.")
+    /// Three equal cards. Each shows the ship, the money on signing and the
+    /// edge that comes with that life. The detail beside the portrait follows
+    /// the selected card.
+    private func lives(width: CGFloat, inset: CGFloat) -> some View {
+        let stacked = width < 700
+        let compact = width < 895
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) :
+            AnyLayout(HStackLayout(alignment: .top, spacing: compact ? 8 : 12))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                InstrumentLabel("Three lives at Ceres")
+                Rectangle().fill(PortPalette.seam).frame(height: 1)
+                Text("Choose one")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(PortPalette.secondaryInk)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            layout {
+                ForEach(CaptainOrigin.newCareers, id: \.self) { origin in
+                    lifeCard(origin, compact: compact, stacked: stacked)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onMoveCommand { direction in
+                let lives = CaptainOrigin.newCareers
+                guard let index = lives.firstIndex(of: draft.origin) else {
+                    draft.origin = lives[0]
+                    return
+                }
+                switch direction {
+                case .left, .up: draft.origin = lives[max(0, index - 1)]
+                case .right, .down: draft.origin = lives[min(lives.count - 1, index + 1)]
+                default: break
                 }
             }
         }
+        .padding(.horizontal, inset)
+        .padding(.vertical, compact ? 12 : 16)
+    }
+
+    private func lifeCard(_ origin: CaptainOrigin, compact: Bool, stacked: Bool) -> some View {
+        let chosen = draft.origin == origin
+        let ship = store.state.startingShip(for: origin, in: store.catalog)
+        let hull = ship.flatMap { store.catalog.hulls[$0.hull] }
+        let money = balance(for: origin)
+        let shipName = hull.map { "\($0.builder.rawValue) \($0.displayName)" } ?? "Starter ship"
+        return Button { draft.origin = origin } label: {
+            let art = Group {
+                if let ship, let hull {
+                    ShipPortrait(finish: ShipFinish(hull, ship: ship))
+                        .frame(width: stacked ? 96 : nil, height: stacked ? 58 : compact ? 62 : 80)
+                        .frame(maxWidth: stacked ? 96 : .infinity)
+                        .id(hull.id)
+                }
+            }
+            let words = VStack(alignment: .leading, spacing: compact ? 5 : 7) {
+                HStack(alignment: .center, spacing: 7) {
+                    Image(systemName: origin.symbol).font(.system(size: compact ? 14 : 16, weight: .semibold))
+                        .frame(width: compact ? 22 : 26, height: 20)
+                    Text(origin.title)
+                        .font(.system(size: compact ? 17 : 20, weight: .heavy).width(.condensed))
+                        .lineLimit(1).minimumScaleFactor(0.72)
+                    Spacer(minLength: 0)
+                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(chosen ? PortPalette.keyLight : PortPalette.secondaryInk)
+                }
+                Text(origin.epithet)
+                    .font(.system(size: compact ? 12 : 13, weight: .medium))
+                    .foregroundStyle(PortPalette.secondaryInk)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if !stacked { art }
+                if let hull {
+                    HStack(spacing: 6) {
+                        BuilderMark(builder: hull.builder).frame(width: 18, height: 12)
+                        Text(shipName).font(.system(size: compact ? 12 : 13, weight: .bold))
+                            .foregroundStyle(PortPalette.ink)
+                            .lineLimit(1).minimumScaleFactor(0.72)
+                    }
+                }
+                let terms = compact && !stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
+                    AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                terms {
+                    Text(money.credits)
+                        .font(.system(size: compact ? 13 : 14, weight: .bold, design: .monospaced))
+                        .foregroundStyle(PortPalette.keyLight)
+                    if !compact || stacked { Spacer(minLength: 0) }
+                    Label(origin.edge, systemImage: "plus.diamond.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PortPalette.good)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+            HStack(alignment: .center, spacing: 10) {
+                if stacked { art }
+                words
+            }
+            .padding(.horizontal, compact ? 10 : 13)
+            .padding(.top, compact ? 10 : 13)
+            .padding(.bottom, compact ? 9 : 11)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RegistryChoice(selected: chosen))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(origin.title)
+        .accessibilityValue("\(origin.epithet). \(shipName). Opening balance \(money.credits). \(origin.benefit).")
+        .accessibilityHint("Selects this life for your license.")
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("license.origin.\(origin.rawValue)")
+        .consoleHelp("\(origin.title): \(shipName), \(money.credits) on signing, \(origin.benefit.lowercased(with: nil)).")
+    }
+
+    /// The selected life in full: history, the people who will write and
+    /// the first dispatch waiting at Ceres.
+    private func life(compact: Bool) -> some View {
+        let origin = draft.origin
+        let dispatch = store.catalog.openingDispatch(for: origin)
+        return VStack(alignment: .leading, spacing: compact ? 11 : 13) {
+            HStack(spacing: 10) {
+                InstrumentLabel(origin.title)
+                Rectangle().fill(PortPalette.seam).frame(height: 1)
+            }
+            .accessibilityAddTraits(.isHeader)
+            Text(origin.story)
+                .font(.system(size: compact ? 15 : 16))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("license.story")
+            detail("envelope.fill", title: "Who will write", tone: PortPalette.keyLight) {
+                Text(origin.circle).font(.system(size: 14, weight: .bold))
+                Text(origin.promise).font(.system(size: 14))
+                    .foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("license.circle")
+            detail("plus.diamond.fill", title: "Your edge", tone: PortPalette.good) {
+                Text(origin.benefit).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PortPalette.good)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("license.benefit")
+            if let dispatch {
+                let lane = dispatch.lane
+                let route = "\(store.catalog.portName(lane.origin)) → \(store.catalog.portName(lane.destination))"
+                let rider = lane.passenger.map { " · \($0.name) aboard" } ?? ""
+                let rate = dispatch.premium.map { " with the \($0.rateName)" } ?? ""
+                detail("shippingbox.fill", title: "First dispatch", tone: PortPalette.brass) {
+                    Text("\(lane.name)  ·  \(route)").font(.system(size: 14, weight: .bold))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text("\(lane.quantity) \(store.catalog.good(lane.commodity))\(rider) · \(dispatch.payment.credits)\(rate) · \(lane.days) days")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier("license.dispatch")
+            }
+        }
+    }
+
+    private func detail(_ symbol: String, title: String, tone: Color,
+                        @ViewBuilder content: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(tone)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                InstrumentLabel(title)
+                content()
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func footer(narrow: Bool, width: CGFloat) -> some View {
@@ -412,7 +526,7 @@ struct CaptainRegistry: View {
 
     private func sign() {
         focus = nil
-        if case .rejected(let failure) = store.send(.signLicense(license)) {
+        if case .rejected(let failure) = store.signNewCareer(draft) {
             error = failure.message
         } else {
             store.guide.setEnabled(hints)
@@ -445,7 +559,8 @@ extension CaptainOrigin {
         case .courier: "paperplane.fill"
         case .dockworker: "wrench.and.screwdriver.fill"
         case .corporate: "building.2.fill"
-        case .ownName, .offWatch: "safari.fill"
+        case .ownName: "signature"
+        case .offWatch: "binoculars.fill"
         }
     }
 }

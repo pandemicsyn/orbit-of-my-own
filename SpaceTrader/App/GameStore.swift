@@ -1,4 +1,5 @@
 import Foundation
+import GameContent
 import GameCore
 import GamePersistence
 import Observation
@@ -156,6 +157,23 @@ final class GameStore {
 
     @discardableResult
     func send(_ command: GameCommand) -> CommandResult { send(command, synchronizing: true) }
+
+    /// The license office's Sign key. A new player chooses one of the three
+    /// `CaptainOrigin.newCareers`. `.signLicense` itself still accepts every
+    /// origin for restores, replays, debug previews and simulations.
+    @discardableResult
+    func signNewCareer(_ draft: CaptainLicense) -> CommandResult {
+        guard let registry = catalog.registry else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "No license office at this port."))
+        }
+        do {
+            return send(.signLicense(try registry.newCareer(draft)))
+        } catch let rejection as CommandRejection {
+            return .rejected(rejection)
+        } catch {
+            return .rejected(CommandRejection(reason: .invalidState, message: error.localizedDescription))
+        }
+    }
 
     /// `synchronizing: false` is only for a press that just synced and
     /// checked the dock, so no tick can fall between the check and the send.
