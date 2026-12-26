@@ -468,29 +468,29 @@ func surveyShips() throws {
         let date = GameTime(elapsedSeconds: visit.state.currentTime.elapsedSeconds + Int64(offset) * day)
         try visit.send(.advanceTime(to: date))
         for lane in fixture.catalog.freightLanes where !delivered.contains(lane.id) {
-            for model in fixture.catalog.hullsByPrice
-                where lane.accepts(model) {
-                var game = visit
-                game.state.player.currentStation = lane.origin
-                game.state.player.credits = 12_000
-                // Some lots only fit once both mounts are in use. Test
-                // stock first and fit legal cargo equipment as needed.
-                var ship = model.stockShip(id: game.ship, serial: 1)
-                if !game.catalog.canHaul(lane, on: ship) {
-                    ship = ship.configured(with: .freightRack)
-                    if !game.catalog.canHaul(lane, on: ship) {
-                        ship = ship.configured(system: model.systems.max { $0.spec.hold < $1.spec.hold })
+            var game = visit
+            game.state.player.currentStation = lane.origin
+            game.state.player.credits = 12_000
+            game.state.board = .posted(for: game.state, catalog: game.catalog)
+            guard game.state.board.offers.contains(where: { $0.lane.id == lane.id }) else { continue }
+            // A conversion can certify the ship even when the cargo fits stock.
+            // Check each legal combination, starting with an unmodified hull.
+            models: for model in fixture.catalog.hullsByPrice {
+                let stock = model.stockShip(id: game.ship, serial: 1)
+                for system in [nil] + model.systems.map(Optional.some) {
+                    for fitting in [nil] + UtilityFitting.allCases.map(Optional.some) {
+                        var ship = stock.configured(system: system).configured(with: fitting)
+                        ship.fuel = ship.fuelCapacity
+                        guard game.catalog.canHaul(lane, on: ship) else { continue }
+                        game.state.player.ownedShips[ship.id] = ship
+                        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner,
+                                               destinations: [lane.destination])
+                        guard let plan = desk.jobs.first(where: { $0.offer.lane.id == lane.id })?.best,
+                              plan.affordable, plan.forecast.net > 0 else { continue }
+                        try game.execute(plan)
+                        delivered.insert(lane.id)
+                        break models
                     }
-                    ship.fuel = ship.fuelCapacity
-                }
-                guard game.catalog.canHaul(lane, on: ship) else { continue }
-                game.state.player.ownedShips[ship.id] = ship
-                game.state.board = .posted(for: game.state, catalog: game.catalog)
-                let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, destinations: [lane.destination])
-                if let plan = desk.jobs.first(where: { $0.offer.lane.id == lane.id })?.best, plan.affordable, plan.forecast.net > 0 {
-                    try game.execute(plan)
-                    delivered.insert(lane.id)
-                    break
                 }
             }
         }

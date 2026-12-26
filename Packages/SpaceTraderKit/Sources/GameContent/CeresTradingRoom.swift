@@ -581,6 +581,8 @@ public enum GameContent {
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
             guard !markets.isEmpty else { preconditionFailure("Missing market modules") }
             catalog = try catalog.addingEconomies(markets.map { try Data(contentsOf: $0) })
+            catalog.freightLanes += network.specialistLines
+            try catalog.validateFreight()
             try catalog.validateStarts()
             // Personal correspondence belongs to licensed careers. A licensed
             // catalog requires the frozen edition, validated against the

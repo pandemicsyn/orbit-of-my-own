@@ -134,7 +134,7 @@ struct ShippingNetwork {
                 burns: [.economy, .standard], dryMass: 389, driveRating: 373, coastBias: 0.84,
                 design: .init(plan: .leviathan, plating: .enamel, cabin: .gasDepot), earlierLists: [1_920_000]
             )
-        ]
+        ] + specialistHulls
     }
 
     var services: [StarlinerService] {
