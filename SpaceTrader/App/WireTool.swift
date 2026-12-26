@@ -130,7 +130,7 @@ enum WireTool: String, CaseIterable, Sendable {
         var collected = id
         collected["description"] = "A hulls[].id of a game-supplied model. Ships launched or designed through packs are not accepted yet. Counts once registered, including after a trade-in."
         var commission = object(["id": id, "deliveries": int(1, 100)], required: ["id"])
-        commission["description"] = "A commissions[].id from get_universe. Omit deliveries for an offered relationship. Otherwise 1 to that commission's limit."
+        commission["description"] = "A commissions[].id from get_universe. Omit deliveries for an offered relationship. Otherwise 1 to that commission's limit. A customer only one origin can earn, such as family for ownName captains, rejects a conflicting when.origin or personal story."
         var personal = object([
             "story": ["type": "string", "enum": CaptainLives.origins.keys.sorted()],
             "result": id
