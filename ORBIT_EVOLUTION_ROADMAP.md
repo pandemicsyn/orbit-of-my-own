@@ -98,6 +98,10 @@ Start with bounded stock changes, supply and demand rates, funded response order
 
 **Playable.** Choose **System Wire → books → Story packs → The Family Business**, or [write a campaign](ORBIT_CAMPAIGNS.md#write-a-campaign) and [test it through MCP](ORBIT_MCP.md#rehearse-a-draft). Each captain decides which packs may join their universe. Once a story starts, a trader who never opens a letter can still lose a buyer, carry displaced workers or find a new market.
 
+#### Following a captain’s career
+
+[Three lives at Ceres](CAPTAINS_AND_EVENTS.md#mail-from-home) ship with the game. They run locally and leave the entire story pack library available. A Game Master can [write a follow-up](ORBIT_CAMPAIGNS.md#follow-a-captains-own-history) for someone who bought a particular model, worked for a customer, reached a paid trip count or saw a particular ending. The game evaluates those conditions privately. The author can rehearse the possible outcomes without learning what the captain chose. Keep permanent changes to public industry in campaigns with public conditions.
+
 #### The Family Business
 
 A failed pump leaves a family boat stranded. The captain can bring spares, pass on the request or miss the repair window. Later the crew must decide who gets the haulage rights at a struggling Martian foundry. A competing firm offers work on its own terms. The people involved remember who came through. Years later the result should be visible both in their correspondence and in the prices on the exchange.

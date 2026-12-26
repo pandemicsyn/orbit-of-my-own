@@ -72,6 +72,8 @@ Your first dispatch and early introductions can arrive right away. Once [System 
 
 Read as much or as little as you like. Reviewing a job does not sign it. Check the route, load and deadline in the flight planner before you commit. A request can expire while you are away. Your standing orders keep looking for public work and leave personal decisions to you.
 
+If a letter offers competing jobs, compare the two in the **Wire Inbox**. The larger payment can leave you worse off. Check the estimate for **both flights**, which includes getting to the pickup. Plotting that leg only opens the flight planner. You can look for paying work on the way or leave the offer open.
+
 ### Regular customers
 
 A paid contract earns one delivery at the receiving port. The first makes you **Known**. The second makes you a **Regular** and earns 5% more base pay on future standard freight bound there. The 15% mail rate takes precedence over the Belt Rat’s 10% rate out of Ceres. Either can combine with the 5% destination bonus. A regular with both rates, carrying mail from Ceres to Mars, gets 20% above base pay. Fractions round down after combining the rates. Posted jobs keep their original terms. The job and receipt show the amounts. Private and Wire deliveries count toward standing and pay their own posted rates. Spot sales, passenger visits and missed deadlines earn no delivery credit.

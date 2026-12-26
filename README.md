@@ -24,9 +24,14 @@ Choose a [life at Ceres](CAPTAINS_AND_EVENTS.md#captain-registration).
 - **Belt Rat** puts you in a Meridian Cicada with a better rate on Ceres freight.
 
 Open your portrait or press **⌘K** for the captain’s log. Check back after
-six paid trips with [System Wire](WORLD_EVENTS.md) live. A friend might need a shipment or just want to
-tell you how things turned out. You decide which jobs to fly. Standing
-orders leave these offers to you.
+six paid trips with [System Wire](WORLD_EVENTS.md) live. A friend might
+need a shipment or just want to tell you how things turned out. You decide
+which jobs to fly. Standing orders leave these offers to you.
+
+The [shipbuilders](CAPTAINS_AND_EVENTS.md#getting-to-know-a-shipyard) can
+open new parts counters for you, even when you fly another maker’s ship.
+Check [Accounts → Career](SHIPS_AND_STARLINERS.md#your-merchant-register)
+to see how a purchase would change your collection.
 
 Leave **Guided first voyage** on to learn by flying a paying job. Follow the
 blue objective beside the clock or explore on your own. **Review first job**
