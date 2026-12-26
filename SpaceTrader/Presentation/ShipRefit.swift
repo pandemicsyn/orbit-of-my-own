@@ -3,8 +3,8 @@ import SwiftUI
 
 extension InstallationCost {
     var breakdown: String {
-        guard rigging > 0 else { return "" }
         let hardware = parts == 0 ? "From locker" : "\(parts.credits) parts"
+        if rigging == 0 { return hardware + " · No rigging charge" }
         return "\(hardware) · \(rigging.credits) one-time rigging for this mount."
     }
 
@@ -257,12 +257,14 @@ struct ShipRefit: View {
                 let stored = harbor.player.storedSystem(option, at: port)
                 let installed = ship.system == option
                 let price = state.installation(option, on: ship, at: port, model: hull)
-                let status = price.status(installed: installed, stored: stored)
+                let local = installed || stored > 0 || state.systemSuppliers(of: option, for: hull, catalog: catalog).contains(port)
+                let status = local ? price.status(installed: installed, stored: stored) : "Not stocked"
                 partButton(asset: option.asset, name: option.spec.name, status: status,
                            sample: preview.configured(system: option), site: hull.design.plan?.systems[option],
                            selected: part == option) {
                     propose(ShipPlanFit(system: option, utility: utility))
                 }
+                .consoleHelp("\(option.spec.category) · \(option.spec.effects)\n\(status)\(installed ? "" : " · " + price.breakdown)")
             }
         }
         shopRate
@@ -358,18 +360,33 @@ struct ShipRefit: View {
     }
 
     @ViewBuilder private func rigging(_ price: InstallationCost) -> some View {
-        if price.rigging > 0 {
+        if price.rigging > 0 || price.parts == 0 {
             Text(price.breakdown).font(.callout).foregroundStyle(PortPalette.brass)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var capacityLine: some View {
+    private var workChanges: [(String, String)] {
+        let old = hull.capabilities(on: ship), new = hull.capabilities(on: preview)
+        let seats = hull.passengerSeats(on: ship), next = hull.passengerSeats(on: preview)
+        var changes: [(String, String)] = []
+        if seats != next { changes.append(("Passenger berths", "\(seats) → \(next)")) }
+        if !new.isSubset(of: old) { changes.append(("Gains", new.subtracting(old).equipmentList)) }
+        if !old.isSubset(of: new) { changes.append(("Loses", old.subtracting(new).equipmentList)) }
+        return changes
+    }
+
+    @ViewBuilder private var capacityLine: some View {
         HStack(spacing: 16) {
             AccountLine("Hold", "\(ship.cargoCapacity) → \(preview.cargoCapacity)",
-                        color: preview.cargoCapacity == ship.cargoCapacity ? PortPalette.ink : PortPalette.good)
+                        color: preview.cargoCapacity == ship.cargoCapacity ? PortPalette.ink : preview.cargoCapacity < ship.cargoCapacity ? PortPalette.warning : PortPalette.good)
             AccountLine("Tank", "\(ship.fuelCapacity) → \(preview.fuelCapacity)",
-                        color: preview.fuelCapacity == ship.fuelCapacity ? PortPalette.ink : PortPalette.instrumentBlue)
+                        color: preview.fuelCapacity == ship.fuelCapacity ? PortPalette.ink : preview.fuelCapacity < ship.fuelCapacity ? PortPalette.warning : PortPalette.instrumentBlue)
+        }
+        let changes = workChanges
+        ForEach(changes.indices, id: \.self) { index in
+            let change = changes[index]
+            AccountLine(change.0, change.1, color: change.0 == "Loses" ? PortPalette.warning : PortPalette.brass)
         }
     }
 
@@ -463,6 +480,7 @@ struct ShipRefit: View {
             rows.append(Row(label: "To locker", value: removed.joined(separator: ", "), detail: "Stored at \(harbor.location)."))
         }
         rows.append(Row(label: "Hold · Tank", value: "\(ship.cargoCapacity) → \(preview.cargoCapacity)  ·  \(ship.fuelCapacity) → \(preview.fuelCapacity)"))
+        rows += workChanges.map { Row(label: $0.0, value: $0.1) }
         rows.append(Row(label: "Cost", value: quote.cost > 0 ? quote.cost.credits : "Free", tone: .total, id: "refit.cost"))
         return Review(command: .install(quote), action: "Confirm refit", price: quote.cost, ship: ship, after: preview,
                       message: nil, rows: rows)

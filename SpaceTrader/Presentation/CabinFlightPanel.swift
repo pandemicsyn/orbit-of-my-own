@@ -22,7 +22,7 @@ struct CabinFlightPanel: View {
     @Environment(\.openOrders) private var openOrders
 
     private var capacity: Int {
-        store.state.player.boardedShip.flatMap { store.catalog.hulls[$0.hull]?.passengerSeats } ?? booking.seats
+        store.state.player.boardedShip.flatMap { store.catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? booking.seats
     }
     private var leaves: GameTime { departure ?? store.state.currentTime }
     /// A named shift, not the next moment the cabin can leave.

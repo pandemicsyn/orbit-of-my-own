@@ -2756,3 +2756,32 @@ extension GameDialogTests {
         #expect(library.rosterRevision == 1)
     }
 }
+
+@MainActor
+struct RefitPresentationTests {
+    @Test func freeSwapsStillExplainFuelChanges() {
+        #expect(LoadComparison.fuelResult(saving: -7, installation: 0) == "Free fit · Fuel costs 7 cr more per flight")
+        #expect(LoadComparison.fuelResult(saving: 7, installation: 0) == "Free fit · Save 7 cr per flight")
+        #expect(LoadComparison.fuelResult(saving: 0, installation: 100).contains("No fuel payback"))
+        #expect(LoadComparison.fuelResult(saving: 0, installation: nil) == "Same fuel cost")
+    }
+
+    @Test func installedFactsFollowTheSelectedPlan() throws {
+        let game = GameContent.coreLoop
+        let id = try #require(game.initialState.player.activeShip)
+        for model in game.catalog.hulls.values {
+            let stock = model.stockShip(id: id, serial: 1)
+            #expect(model.equipmentLabel(on: stock) == model.equipmentLabel)
+            for system in model.systems {
+                let ship = stock.configured(system: system)
+                let label = model.equipmentLabel(on: ship)
+                let count = model.passengerSeats(on: ship)
+                if count > 0 { #expect(label.contains("\(count) passenger")) }
+                for fact in model.capabilities(on: ship) where fact != .passengerBerth {
+                    #expect(label.contains(fact.title))
+                }
+                #expect(ShipPlanFit(ship).newCost(on: model).parts == system.spec.price)
+            }
+        }
+    }
+}

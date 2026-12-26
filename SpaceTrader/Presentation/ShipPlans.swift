@@ -325,7 +325,7 @@ struct ShipPlans: View {
             metric("Hold", "\(preview.cargoCapacity)", delta: preview.cargoCapacity - model.hold)
             metric("Tank", "\(preview.fuelCapacity)", delta: preview.fuelCapacity - model.tank)
             metric("Fuel rate", "\(100 - (fit.system?.spec.saving ?? 0))%")
-            metric("Guests", "\(model.passengerSeats)")
+            metric("Guests", "\(model.passengerSeats(on: preview))", delta: model.passengerSeats(on: preview) - model.passengerSeats)
             if !compact { metric("Length", "≈ \(plan.metres) m") }
         }
         .padding(.vertical, 11).background(PortPalette.deepSteel)
@@ -356,8 +356,14 @@ struct ShipPlans: View {
             layout {
                 VStack(alignment: .leading, spacing: 7) {
                     InstrumentLabel("Builder  /  \(system?.name ?? model.builder.rawValue)", tone: model.builder.livery)
-                    Selector(choices: systems, selection: choice(\.system)) { $0?.spec.name ?? "Standard" }
-                    Text(system?.note ?? fit.system?.spec.effects ?? model.description)
+                    if systems.count > 3 {
+                        ConsoleMenu("Builder", selection: choice(\.system), choices: systems) { $0?.spec.name ?? "Standard" }
+                    } else {
+                        Selector(choices: systems, selection: choice(\.system)) { $0?.spec.name ?? "Standard" }
+                    }
+                    if let part = fit.system { Text(part.spec.effects).foregroundStyle(PortPalette.ink) }
+                    if let note = system?.note { Text(note) }
+                    else if fit.system == nil { Text(model.description) }
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     InstrumentLabel("Utility  /  \(utility?.name ?? "Unfitted")", tone: PortPalette.instrumentBlue)
@@ -372,6 +378,9 @@ struct ShipPlans: View {
                 }
             }.font(.callout).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             DockRule()
+            if !model.equipmentLabel(on: preview).isEmpty {
+                AccountLine("Specialist work", model.equipmentLabel(on: preview))
+            }
             if let dock, let owned, let review, !comparing {
                 let flow = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) :
                     AnyLayout(HStackLayout(spacing: 12))

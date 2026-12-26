@@ -117,7 +117,7 @@ struct Dock {
     let ship: ShipState
     let layout: StationLayout
     var compact: Bool { layout.compact }
-    var seats: Int { catalog.hulls[ship.hull]?.passengerSeats ?? 0 }
+    var seats: Int { catalog.hulls[ship.hull]?.passengerSeats(on: ship) ?? 0 }
     let assistance: DepartureAssistance?
     let show: (DockTab) -> Void
     let service: (ShipService) -> Void
@@ -214,7 +214,14 @@ extension GameCatalog {
 
 extension ShipHullDefinition {
     var seatLabel: String { passengerSeats == 1 ? "1 passenger" : "\(passengerSeats) passengers" }
-    var equipmentLabel: String {
+    var equipmentLabel: String { equipmentLabel(seats: passengerSeats, capabilities: capabilities) }
+
+    func equipmentLabel(on ship: ShipState) -> String {
+        equipmentLabel(seats: passengerSeats(on: ship), capabilities: capabilities(on: ship))
+    }
+
+    private func equipmentLabel(seats passengerSeats: Int, capabilities: Set<ShipCapability>) -> String {
+        let seatLabel = passengerSeats == 1 ? "1 passenger" : "\(passengerSeats) passengers"
         guard passengerSeats > 0 else { return capabilities.equipmentList }
         let cabin = localServiceOnly ? "\(seatLabel) · local service" : seatLabel
         let extra = capabilities.subtracting([.passengerBerth]).equipmentList

@@ -511,7 +511,7 @@ struct StandingTradeDesk: View {
     private var cautions: [String] {
         let ship = state.player.boardedShip
         return StrategyFit.cautions(line, ship: ship?.displayName,
-                                    seats: ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0,
+                                    seats: ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? 0,
                                     tank: ship?.fuelCapacity, credits: state.player.credits,
                                     running: state.orders.active != nil, context: .draft)
     }
@@ -522,7 +522,7 @@ struct StandingTradeDesk: View {
     /// other refusal still shows as `standing.approval`.
     private var seatsCautioned: Bool {
         guard let ship = state.player.boardedShip else { return false }
-        let hull = StrategyFit.Hull(name: ship.displayName, seats: catalog.hulls[ship.hull]?.passengerSeats ?? 0,
+        let hull = StrategyFit.Hull(name: ship.displayName, seats: catalog.hulls[ship.hull]?.passengerSeats(on: ship) ?? 0,
                                     tank: ship.fuelCapacity)
         let credits = state.player.credits
         let causes = StrategyFit.causes(line, hull: hull, credits: credits, running: state.orders.active != nil)
