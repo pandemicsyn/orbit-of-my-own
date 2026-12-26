@@ -180,7 +180,7 @@ private extension OrderTestRun {
         catalog = summary.catalog
     }
 
-    var family: CampaignRun? { state.personalCampaign("family") }
+    var family: CampaignRun? { state.personalRun("family") }
 }
 
 struct CaptainLivesTests {
@@ -235,7 +235,7 @@ struct CaptainLivesTests {
         try run.send(.sell(commodity: unsold.key, quantity: unsold.value, station: #require(run.state.player.currentStation), ship: run.ship))
         #expect(run.state.ledger.paidTrips == 6)
         let arc = try #require(run.catalog.personalCampaign(for: origin))
-        let letter = try #require(run.state.personalCampaigns.first)
+        let letter = try #require(run.state.personalRuns.first)
         #expect(run.state.campaigns.map(\.id) == ["orbit.lives/" + arc.id])
         #expect(letter.eligibleAt == sale && letter.active?.openedAt == sale && letter.active?.id == arc.steps[0].id)
         #expect(run.state.paidTripsBeforePersonalMail(catalog: run.catalog) == nil)
@@ -246,11 +246,12 @@ struct CaptainLivesTests {
         try run.reload(days: 3)
         try run.spotTrip(to: run.state.player.currentStation == ceres ? mars : ceres)
         try run.reload()
-        #expect(run.state.campaigns.count == 1 && run.state.personalCampaigns.first?.visits.count == 1)
+        #expect(run.state.campaigns.count == 1 && run.state.personalRuns.first?.visits.count == 1)
 
         // Other careers never receive another origin's letter.
         let control = try OrderTestRun.career(.dockworker)
         #expect(control.state.campaigns.isEmpty && control.state.paidTripsBeforePersonalMail(catalog: lives) == nil)
+        #expect(control.state.personalMailEdition == 1, "Every career with an open wire is checked against the edition.")
     }
 
     @Test func personalLettersAddWorkWithoutDisplacingPublicOrPrivateOffers() throws {
@@ -285,6 +286,16 @@ struct CaptainLivesTests {
         #expect(declined.state.campaigns.count == 1 && declined.family?.visits.count == 1, "A finished story never restarts.")
         #expect(declined.family?.ending(in: declined.catalog) == "own-way")
         declined.reject(.declineCampaign("orbit.lives/family", step: visit.id))
+        // An unpaid history cannot be erased to receive the letter again.
+        var erased = declined
+        erased.state.campaignHistory = []
+        #expect(throws: OfflineReconciliationError.self) { try erased.reload() }
+        var unstamped = declined
+        unstamped.state.personalMailEdition = nil
+        #expect(throws: OfflineReconciliationError.self) { try unstamped.reload() }
+        var future = declined
+        future.state.personalMailEdition = 2
+        #expect(throws: OfflineReconciliationError.self) { try future.reload() }
 
         let end = visit.deadline.addingDays(400)
         var background = start
@@ -350,12 +361,13 @@ struct CaptainLivesTests {
             try offline.reload(until: shift.arrival.addingDays(1))
             try run.send(.advanceTime(to: shift.arrival))
             #expect(run.state.ledger.paidTrips == 6)
-            let letter = try #require(run.state.personalCampaign("belt"))
+            let letter = try #require(run.state.personalRun("belt"))
             #expect(letter.eligibleAt == shift.arrival && letter.active?.offers.count == 2)
             #expect(run.state.board.offers.filter { $0.eventID != nil } == letter.active?.offers)
             // Both personal jobs run to the belt's buyer. No comparison picks one for the captain.
             let after = planner.beltForecast(from: run.state, catalog: run.catalog, sellAtClaim: false, burn: .economy)
-            #expect(after.direct != nil && after.direct?.plan.offer.map { run.state.campaign(for: $0) == nil } != false)
+            let follow = try #require(after.direct)
+            #expect(follow.plan.offer.map { run.state.campaign(for: $0) == nil } ?? true)
             // An absence ends at the booked return, exactly like live play.
             #expect(offline.now == shift.arrival)
             for other in [foreground, offline] { #expect(other.state == run.state) }
@@ -410,6 +422,7 @@ struct CaptainLivesTests {
         let checkpoint = old.now
         var resumed = old
         try resumed.reload()
+        #expect(old.state.personalMailEdition == nil && resumed.state.personalMailEdition == 1)
         #expect(resumed.family?.eligibleAt == checkpoint && resumed.family?.active?.openedAt == checkpoint)
         try resumed.reload()
         try old.reload(days: 20)
@@ -427,6 +440,10 @@ struct CaptainLivesTests {
     @Test func aPackAndThePersonalArcRunSideBySide() throws {
         var run = try OrderTestRun.career(.ownName, catalog: lives.installingContent(GameContent.familyBusiness()))
         #expect(run.state.campaigns.map(\.id) == ["arcadia.family/pump", "orbit.lives/family"])
+        // An installed pack stays strict: its missing history is never repaired.
+        var lost = run
+        lost.state.campaignHistory?.removeAll { $0.id == "arcadia.family/pump" }
+        #expect(throws: OfflineReconciliationError.self) { try lost.reload() }
         #expect(run.catalog.contentPacks.count == bare.contentPacks.count + 1)
         try run.reload()
         run.catalog = try run.catalog.settingContent("arcadia.family", enabled: false)

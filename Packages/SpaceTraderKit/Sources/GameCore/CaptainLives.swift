@@ -14,6 +14,10 @@ public struct CaptainLives: Codable, Equatable, Sendable {
     public static let paidTripsBeforeMail = 6
     /// Each arc belongs to exactly one origin. Its own `when.origin` must agree.
     public static let origins: [String: CaptainOrigin] = ["family": .ownName, "watch": .offWatch, "belt": .beltRat]
+    /// Saves resolve their runs against this exact edition, so a published
+    /// revision is frozen. Record its canonical checksum here at release;
+    /// an edited file then fails assembly instead of stranding careers.
+    static let publishedChecksums: Set<String> = []
 
     let pin: ContentPin
 
@@ -73,6 +77,9 @@ extension GameCatalog {
               document.industryCharter == nil, !pin.campaigns.isEmpty else {
             throw ContentError("campaigns", "Supply only personal campaigns, without stories, dependencies or filings.")
         }
+        guard CaptainLives.publishedChecksums.isEmpty || CaptainLives.publishedChecksums.contains(pin.checksum) else {
+            throw ContentError("checksum", "A published personal edition cannot change. Keep revision \(CaptainLives.revision) exactly.")
+        }
         guard try document.compile(in: self).isEmpty else { throw ContentError("stories", "Unexpected story.") }
         for (index, arc) in pin.campaigns.enumerated() {
             guard let origin = CaptainLives.origins[arc.id], arc.when?.origin == origin else {
@@ -87,21 +94,23 @@ extension GameCatalog {
 
 public extension GameState {
     /// Every personal run this captain has received, in introduction order.
-    var personalCampaigns: [CampaignRun] { campaigns.filter { $0.source.isPersonal } }
+    var personalRuns: [CampaignRun] { campaigns.filter { $0.source.isPersonal } }
 
     /// A run by local arc ID or full key, for the Inbox and agent tools.
-    func personalCampaign(_ id: String) -> CampaignRun? {
+    func personalRun(_ id: String) -> CampaignRun? {
         let key = id.hasPrefix(CaptainLives.namespace + "/") ? id : CaptainLives.namespace + "/" + id
-        return personalCampaigns.first { $0.id == key }
+        return personalRuns.first { $0.id == key }
     }
 
     /// Paid crossings still needed before this captain's own arc can open,
-    /// or nil when no arc applies or it has already been introduced.
+    /// or nil when no arc applies, it has already been introduced, or the
+    /// trips are done but the wire has not opened yet.
     func paidTripsBeforePersonalMail(catalog: GameCatalog) -> Int? {
         guard let origin = captain?.license.origin, let lives = catalog.lives,
               let arc = lives.campaign(for: origin),
               !campaigns.contains(where: { $0.source == lives.reference(for: arc) }) else { return nil }
-        return max(0, CaptainLives.paidTripsBeforeMail - ledger.paidTrips)
+        let remaining = max(0, CaptainLives.paidTripsBeforeMail - ledger.paidTrips)
+        return remaining > 0 || world != nil ? remaining : nil
     }
 }
 
@@ -116,6 +125,7 @@ extension GameState {
     /// at the same second. Never spends money or advances time.
     mutating func beginPersonalCampaigns(catalog: GameCatalog) throws {
         guard world != nil, let lives = catalog.lives else { return }
+        if personalMailEdition == nil { personalMailEdition = CaptainLives.revision }
         for arc in lives.campaigns {
             let source = lives.reference(for: arc)
             guard !campaigns.contains(where: { $0.id == source.campaignKey }),
