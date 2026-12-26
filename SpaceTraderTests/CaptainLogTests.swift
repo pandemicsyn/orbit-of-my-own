@@ -198,6 +198,7 @@ struct CaptainLogTests {
         #expect(kit.circle.title == arc.title, "Native arcs group under their official title")
         #expect(kit.memories.contains { $0.id == "moment.licensed" }, "Kit wrote the family's first letter")
         #expect(people.person(.builtIn("dad"))?.portrait == "character.contact.dad")
+        #expect(people.person(.builtIn("dad"))?.circle == kit.circle, "A bid's customer from the own story joins it")
         #expect(ContactArt.available(kit.portrait) != nil)
 
         let ask = try #require(people.waiting.first { $0.source == .campaign(run: family.id, step: visit.id) })
@@ -376,52 +377,53 @@ struct CaptainLogTests {
     /// Someone from another origin's story, and every built-in for a license
     /// with no personal story, files under Ports and desks with the same
     /// card, portrait and history. Builders keep their own group.
-    @Test(arguments: [CaptainOrigin.ownName, .offWatch, .beltRat, .courier, .dockworker, .corporate])
+    @Test(arguments: CaptainOrigin.allCases)
     func peopleFromAnotherLifeFileUnderPortsAndDesks(_ origin: CaptainOrigin) throws {
         let store = try signed(origin)
         let catalog = store.catalog
         let registry = try #require(catalog.registry)
-        let record = try #require(store.state.captain)
         let lives = try #require(catalog.lives)
         let own = lives.campaign(for: origin)
-        func expected(_ id: String) -> LogPerson.Circle? {
+        /// The group this captain should see someone under.
+        func expected(_ id: String) throws -> LogPerson.Circle {
             guard let own, own.contact(id) != nil else { return .desks }
-            return nil
+            return LogPerson.Circle(rank: try #require(lives.campaigns.firstIndex { $0.id == own.id }), title: own.title)
         }
         for who in Correspondent.cast {
             let card = LogCast.person(who, catalog: catalog, origin: origin)
-            if let desks = expected(who.id.rawValue) {
-                #expect(card.circle == desks, "\(who.name) is not in this captain’s own story")
-            } else {
-                #expect(card.circle.title == own?.title)
-            }
+            let want = try expected(who.id.rawValue)
+            #expect(card.circle == want, "\(who.name) for \(origin)")
             #expect(card.key == .builtIn(who.id.rawValue) && card.portrait == who.portrait.rawValue && card.pack == nil)
-        }
-
-        // Imani's port work at Ceres groups the same way as her letters.
-        let imani = try #require(LogCast.author(of: .vale, record: record, registry: registry, catalog: catalog))
-        let north = try #require(registry.commissions.first { $0.id == "north-cut.frame" })
-        let project = try #require(LogCast.author(of: north, record: record, registry: registry, catalog: catalog))
-        #expect(imani.key == .builtIn("imani") && project.key == imani.key && project.circle == imani.circle)
-        #expect(imani.portrait == "character.ceres.trade-authority")
-        let belt = try #require(lives.campaign(for: .beltRat))
-        if origin == .beltRat {
-            #expect(imani.circle.title == belt.title)
-        } else {
-            #expect(imani.circle == .desks, "Never under a story this captain cannot play")
         }
         for yard in registry.builders {
             #expect(LogCast.person(yard, catalog: catalog).circle == .builders)
         }
 
-        // The People page agrees, card by card.
-        for card in try cast(store).people where !card.isGuest && !card.isBuilder {
+        // Imani's water letter has arrived, which also opens her commission.
+        // The People page enrolls her from both and files one card.
+        var record = try #require(store.state.captain)
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? Object)
+        var log = try #require(object["log"] as? [Object])
+        var letter = try #require(log.first)
+        letter = letter.filter { ["at"].contains($0.key) }
+        letter["id"] = CaptainMoment.vale.rawValue
+        log.append(letter)
+        object["log"] = log
+        record = try JSONDecoder().decode(CaptainRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        try #require(record.received(.vale) && registry.commission(.vale)?.available(to: record) == true)
+        let people = CaptainLogPeople(state: store.state, catalog: catalog, record: record, registry: registry)
+        let imani = try #require(people.person(.builtIn("imani")), "Imani has a card for \(origin)")
+        let home = try expected("imani")
+        #expect(imani.circle == home, "Never under a story this captain cannot play")
+        #expect(imani.portrait == "character.ceres.trade-authority")
+        #expect(imani.memories.contains { $0.id == "moment.vale" })
+        #expect(people.commissions.contains { $0.person == imani.key })
+        #expect(people.people.filter { $0.key == imani.key }.count == 1)
+        if origin != .beltRat { #expect(imani.circle == .desks) }
+        for card in people.people where !card.isGuest && !card.isBuilder {
             guard case .builtIn(let id) = card.key else { continue }
-            if let desks = expected(id) {
-                #expect(card.circle == desks, "\(card.name) files under Ports and desks")
-            } else {
-                #expect(card.circle.title == own?.title)
-            }
+            let want = try expected(id)
+            #expect(card.circle == want, "\(card.name) for \(origin)")
         }
     }
 
