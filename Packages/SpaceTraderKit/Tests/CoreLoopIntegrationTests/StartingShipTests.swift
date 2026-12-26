@@ -146,7 +146,17 @@ struct StartingShipTests {
     func cabinWorkFromEveryPortPaysForItsFreightAndFuel(_ hullID: ShipHullID) throws {
         let scenario = GameContent.coreLoop
         let hull = try #require(scenario.catalog.hulls[hullID])
-        let charters = scenario.catalog.freightLanes.filter { $0.passenger != nil }
+        // A berth is the only certification shared by all three ships.
+        let charters = scenario.catalog.freightLanes.filter {
+            $0.passenger != nil && $0.requiredHull == nil && $0.requiredCapabilities.isSubset(of: [.passengerBerth])
+        }
+        let original: Set<FreightLaneID> = [
+            .reliefEngineer, .gardenPassage, .lunarWatch, .tugHandover, "cabin.deep-intake", "cabin.weather-glass",
+            "cabin.rehearsal", "cabin.cloud-survey", "cabin.mirror-crew", "cabin.night-shift", "cabin.lift-inspection",
+            "cabin.first-bake", "cabin.signal-lamps", "cabin.last-collection", "cabin.assay-samples",
+            "cabin.pier-recordings", "cabin.runout",
+        ]
+        #expect(original.isSubset(of: Set(charters.map(\.id))))
         #expect(Set(charters.map(\.origin)) == Set(scenario.catalog.stations.keys))
         for lane in charters {
             let passenger = try #require(lane.passenger?.profile)

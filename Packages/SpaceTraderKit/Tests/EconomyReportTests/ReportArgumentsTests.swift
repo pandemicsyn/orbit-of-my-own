@@ -8,6 +8,18 @@ struct ReportArgumentsTests {
         try ReportArguments(line.split(separator: " ").map(String.init))
     }
 
+    @Test func specialistTracksAreOptInForBothProgressionEntryPoints() throws {
+        #expect(CareerTrack.defaults == [.freight, .single, .stock, .used, .courier, .gas, .passenger])
+        for (track, targets) in [(CareerTrack.express, ["swift", "shrike", "albatross"]),
+                                 (.heavy, ["mule", "caravel", "bastion", "massif"])] {
+            #expect(track.targets == targets)
+            for command in ["--ships", "--progression"] {
+                let args = try parse("\(command) --track \(track.rawValue) --worlds 1 --first-seed 31")
+                #expect(args.values["--track"] == track.rawValue)
+            }
+        }
+    }
+
     @Test func malformedDuplicateOrMisplacedOptionsNeverRunSomethingElse() throws {
         for line in [
             "--routes --line ceres,,vesta", "--routes --line ceres,mars --line ceres,vesta", "--routes --lines ceres,vesta",

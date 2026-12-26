@@ -7,10 +7,25 @@ import OrbitalMechanics
 /// Comparable careers start with an issued ship and the same world seed.
 /// All trips, workshop visits and local trades go through the command handler.
 enum CareerTrack: String, CaseIterable {
-    case freight, single, stock, used, courier, gas, passenger
+    case freight, single, stock, used, courier, gas, passenger, express, heavy
+
+    // Keep the historical --ships and unfiltered --progression matrix stable.
+    static let defaults: [Self] = [.freight, .single, .stock, .used, .courier, .gas, .passenger]
+
+    var specialist: Bool { self == .express || self == .heavy }
+
+    func specializes(in lane: FreightLaneID) -> Bool {
+        switch self {
+        case .express: lane.rawValue.hasPrefix("express.")
+        case .heavy: lane.rawValue.hasPrefix("line.")
+        default: false
+        }
+    }
 
     var targets: [String] {
         switch self {
+        case .express: ["swift", "shrike", "albatross"]
+        case .heavy: ["mule", "caravel", "bastion", "massif"]
         case .courier: ["swift", "caravel"]
         case .gas: ["mule", "caravel", "narwhal", "leviathan"]
         case .passenger: ["tern", "manta", "leviathan"]
@@ -59,7 +74,7 @@ extension ShipHullDefinition {
     }
 }
 
-private struct PurchaseGoal {
+struct PurchaseGoal {
     let hull: ShipHullDefinition
     let reserve: Int
     let track: CareerTrack
@@ -84,6 +99,7 @@ private struct PurchaseGoal {
     }
 
     func canTrade(_ game: Playthrough, at port: StationID) -> Bool {
+        if track.specialist && !game.state.rating(for: hull, in: game.catalog).qualified { return false }
         guard game.state.shipyardTripsRemaining == 0,
               let price = price(in: game, at: port), let ship = game.state.player.boardedShip,
               let old = game.catalog.hulls[ship.hull] else { return false }
@@ -118,11 +134,15 @@ extension Playthrough {
             try send(.service(quote))
         }
         guard track != .stock, state.ledger.serviceTrips >= UtilityFitting.requiredJobs else { return }
-        if track != .single, active.fitting == nil, let cost = try? state.refitCost(.freightRack, ship: ship, catalog: catalog),
+        // Keep the packet's tank for the trip to the outer dealer.
+        let packet = track == .express && model.id.rawValue == "hull.shrike"
+        if !packet, track != .single, active.fitting == nil, let cost = try? state.refitCost(.freightRack, ship: ship, catalog: catalog),
            state.player.credits >= cost + reserve {
             try send(.refit(.freightRack, ship: ship))
         }
-        if active.system == nil, let part = model.surveySystem,
+        let system = packet ? model.systems.first { $0.rawValue == "horizon" } : model.surveySystem
+        if packet && system == nil { throw SurveyFailure(description: "Shrike lacks the Horizon option") }
+        if active.system == nil, let part = system,
            let terms = try? state.systemQuote(part, for: ship, catalog: catalog),
            terms.balance >= reserve {
             try send(.install(terms))
@@ -142,7 +162,58 @@ extension Playthrough {
         throw ProbeError.missingContent
     }
 
-    fileprivate mutating func earn(toward goal: PurchaseGoal) throws {
+    /// Choose among the live desk's funded departures, including public
+    /// parties flying with express freight. A qualifying load takes priority
+    /// over the usual circuit. Work toward a dealer only when ready to buy.
+    private func specialistLoad(toward goal: PurchaseGoal) throws -> LoadPlan {
+        let desk = FreightDesk(state: state, catalog: catalog, planner: navigation)
+        let loads = desk.loads(.review(mixed: goal.track == .express))
+        let ranked = TradeAdvice(loads, ledger: state.ledger).ranked(.balanced)
+        guard let best = ranked.first, let port = state.player.currentStation else {
+            throw ProbeError.inconsistentForecast
+        }
+        let shops = goal.hull.factoryPorts(on: state.currentTime)
+        if shops.contains(where: { goal.canTrade(self, at: $0) }) {
+            // A late change in demand can leave goods aboard. The trade-in
+            // requires an empty hold, even when the ship is fully funded.
+            let clear = ranked.filter { $0.forecast.unsold == 0 }
+            let paying = clear.filter { $0.forecast.net > 0 }
+            if let direct = paying.first(where: { shops.contains($0.destination) }) { return direct }
+            if state.player.boardedShip?.lots.isEmpty == false, let unload = clear.first { return unload }
+            // Fly paying connections when a loaded packet cannot reach
+            // Neptune directly from the inner system.
+            if goal.hull.id.rawValue == "hull.albatross" {
+                let titan = StationID(rawValue: "station.titan-stillwater")
+                let callisto = StationID(rawValue: "station.callisto-freeport")
+                if port != titan, let leg = paying.first(where: { $0.destination == titan }) { return leg }
+                if port != titan, let leg = paying.first(where: { $0.destination == callisto }) { return leg }
+            }
+        }
+        let rating = state.rating(for: goal.hull, in: catalog)
+        if rating.trainingRemaining > 0, let specialty = rating.specialty {
+            if let training = ranked.first(where: { plan in
+                if specialty == .passenger { return plan.cabin != nil }
+                return plan.offer.map { specialty.credits($0.commodity, in: catalog) } ?? false
+            }) { return training }
+            if specialty == .bulkOre, let leg = ranked.first(where: { $0.destination == ceres }) { return leg }
+        }
+        return ranked.first { plan in
+            plan.forecast.net > 0 && plan.offer.map { goal.track.specializes(in: $0.lane.id) } == true
+        } ?? best
+    }
+
+    mutating func earn(toward goal: PurchaseGoal) throws {
+        if goal.track.specialist {
+            try execute(specialistLoad(toward: goal))
+            if let port = state.player.currentStation, let active = state.player.boardedShip,
+               !active.lots.isEmpty, goal.canTrade(self, at: port) {
+                for item in active.freeCargo.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+                    let units = state.maximumOrder(.sell, for: item, catalog: catalog)
+                    if units > 0 { try send(.sell(commodity: item, quantity: units, station: port, ship: ship)) }
+                }
+            }
+            return
+        }
         // Take real cell deliveries for the final tank endorsement whenever
         // the hold allows, even on the passenger-led route.
         if goal.track == .passenger, state.qualifyingRuns(.tank, in: catalog) < 3,
@@ -215,14 +286,25 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
             throw ProbeError.missingContent
         }
         let goal = PurchaseGoal(hull: target, reserve: target.tier.workingBalance, track: track)
-        var attempts = 0, fitted = 0
+        var attempts = 0, fitted = 0, specialistJobs = 0
         while try goal.quote(game) == nil {
             try game.maintain(track: track, reserve: source.tier.workingBalance)
+            let previousReceipt = game.state.ledger.latest?.id
             try game.earn(toward: goal)
+            if track.specialist {
+                guard let receipt = game.state.ledger.latest, receipt.id != previousReceipt else {
+                    throw ProbeError.inconsistentForecast
+                }
+                if receipt.deliveredContract, let job = receipt.manifest.contract,
+                   track.specializes(in: job.lane.id) { specialistJobs += 1 }
+            }
             if game.state.player.boardedShip?.installedModules.count == 2 { fitted += 1 }
             clock.arrive(at: game.state.currentTime)
             attempts += 1
             guard attempts < 4_000 else { throw ProbeError.inconsistentForecast }
+        }
+        if track.specialist && target.tier == .epic && specialistJobs == 0 {
+            throw SurveyFailure(description: "No paid \(track.rawValue) contracts aboard \(source.displayName) in seed \(seed)")
         }
         guard let terms = try goal.quote(game), terms.canPurchase, terms.balance >= goal.reserve else {
             throw ProbeError.inconsistentForecast
@@ -235,7 +317,7 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
               game.state.player.activeShip == terms.ship.id else { throw ProbeError.inconsistentForecast }
         let row = [track.rawValue, origin.rawValue, String(seed), source.displayName, target.displayName, String(trips - previous),
                    String(trips), String(fitted), String(days), String(terms.price), String(terms.allowance), String(terms.balance)]
-        print((row + clock.hours).joined(separator: "\t"))
+        print((row + clock.hours + (track.specialist ? [String(specialistJobs)] : [])).joined(separator: "\t"))
         lastTime = game.state.currentTime
         previous = trips
     }
@@ -243,14 +325,15 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
 }
 
 func surveyProgression() throws {
-    print("Career\tOrigin\tSeed\tFrom\tTo\tPaid trips\tTotal\tBoth slots\tDays\tPrice\tTrade-in\tCash left" +
-          "\tTotal 1x hours\tTotal mixed flight hours\tTotal mixed hours with stops")
-    var tracks = CareerTrack.allCases
+    var tracks = CareerTrack.defaults
     if let index = CommandLine.arguments.firstIndex(of: "--track") {
         guard CommandLine.arguments.indices.contains(index + 1),
               let selected = CareerTrack(rawValue: CommandLine.arguments[index + 1]) else { throw ProbeError.missingContent }
         tracks = [selected]
     }
+    let extra = tracks.first?.specialist == true ? "\tSpecialist deliveries" : ""
+    print("Career\tOrigin\tSeed\tFrom\tTo\tPaid trips\tTotal\tBoth slots\tDays\tPrice\tTrade-in\tCash left" +
+          "\tTotal 1x hours\tTotal mixed flight hours\tTotal mixed hours with stops" + extra)
     if let index = CommandLine.arguments.firstIndex(of: "--worlds") {
         guard CommandLine.arguments.indices.contains(index + 1),
               let count = UInt64(CommandLine.arguments[index + 1]), count > 0 else {
