@@ -126,26 +126,56 @@ struct ConsoleControlTests {
     /// On a laptop the paperwork scrolls between a fixed header and footer,
     /// so the Sign key is in view without scrolling and the draft is untouched.
     /// Runs inside the assistive test, which turns on the accessibility tree.
-    private func checkLicenseSignKeyStaysInView(_ size: CGSize) throws {
-        let store = GameStore(scenario: GameContent.newCareer, repository: nil, clock: SystemUnixWallClock(),
+    private func checkLicenseSignKeyStaysInView(_ size: CGSize, returning: Bool = false) throws {
+        // A returning captain shows the Back key. Its library writes only
+        // to a temporary folder and a throwaway preference domain.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("license-\(UUID().uuidString)")
+        let suite = "ConsoleControlTests.license.\(UUID())"
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        var library: CaptainLibrary?
+        let store: GameStore
+        if returning {
+            let captains = CaptainLibrary(directory: folder, defaults: UserDefaults(suiteName: suite))
+            let first = try #require(captains.store.catalog.registry?.draft())
+            try #require(captains.store.send(.signLicense(first)).wasAccepted)
+            try captains.newCaptain()
+            try #require(captains.returnTo != nil)
+            library = captains
+            store = captains.store
+        } else {
+            store = GameStore(scenario: GameContent.newCareer, repository: nil, clock: SystemUnixWallClock(),
                               gameSecondsPerRealSecond: 0)
+        }
         let registry = try #require(store.catalog.registry)
         let state = store.state
-        let view = CaptainRegistry(store: store, registry: registry, captains: nil, openCaptains: {})
+        let view = CaptainRegistry(store: store, registry: registry, captains: library, openCaptains: {})
             .frame(width: size.width, height: size.height).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        host.display()
         defer { window.contentView = nil }
+        // Let the measured paperwork and chrome heights land, then lay out
+        // again, so the frames below are the settled layout, not the first pass.
+        for _ in 0..<3 {
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            pause()
+        }
         let bounds = window.frame
-        for id in ["license.sign", "license.wallet", "license.randomize"] {
+        let pinned = ["license.sign", "license.wallet", "license.randomize"] + (returning ? ["license.cancel"] : [])
+        for id in pinned {
             let element = try #require(element(id, in: host), "\(id) is on the plate")
             let frame = try #require(read(element, "accessibilityFrame") as? NSRect)
             #expect(!frame.isEmpty && bounds.contains(frame), "\(id) is in view at \(size): \(frame) in \(bounds)")
         }
+        let papers = try #require(element("license.paperwork", in: host))
+        let scroll = try #require(read(papers, "accessibilityFrame") as? NSRect)
+        #expect(scroll.height >= 160 && scroll.height < bounds.height && bounds.contains(scroll),
+                "The paperwork scrolls inside the window at \(size): \(scroll)")
         for id in ["license.origin.ownName", "license.origin.offWatch", "license.origin.beltRat", "license.dispatch"] {
             #expect(element(id, in: host) != nil, "\(id) stays reachable in the paperwork")
         }
@@ -266,6 +296,9 @@ struct ConsoleControlTests {
 
         for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800), CGSize(width: 600, height: 540)] {
             try checkLicenseSignKeyStaysInView(size)
+        }
+        for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800)] {
+            try checkLicenseSignKeyStaysInView(size, returning: true)
         }
 
         let steps = Changes()

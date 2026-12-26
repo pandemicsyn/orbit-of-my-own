@@ -64,9 +64,8 @@ struct LicenseOfficeTests {
         let sample = try #require(rules.sampleLicense(for: origin))
         let normalized = try rules.newCareer(sample)
         #expect(sample.origin == origin && sample == normalized)
-        let before = initial
         let preview = handler.transition(for: .signLicense(sample), from: initial, catalog: book)
-        #expect(initial == before && initial.needsLicense(in: book), "A preview signs nothing")
+        #expect(preview.result.wasAccepted && preview.state.captain?.license == sample)
         let quoted = try #require(preview.state.firstDispatch(in: book))
         #expect(quoted.lane.id == book.starts[origin]?.dispatch)
         #expect(quoted.premiums == (origin == .beltRat ? [.minersRate] : []))

@@ -47,89 +47,100 @@ struct CaptainRegistry: View {
             let papers: CGFloat = (width < 930 ? 1_120 : 1_050) + (returning ? 60 : 0)
             // The header, Cancel and the Sign footer stay on the plate. Only
             // the paperwork between them scrolls, and only when it must.
+            // If even 160pt of paperwork doesn't fit between them (a small
+            // window with Cancel, a notice and an error), the whole plate
+            // scrolls instead, so neither the header nor Sign is ever cut off.
             let room = max(0, proxy.size.height - 2 * margin)
-            let scroll = paperwork > 0 ? max(min(160, paperwork), min(paperwork, room - chrome.top - chrome.bottom)) : nil
-            VStack(spacing: 0) {
+            let fit = room - chrome.top - chrome.bottom
+            let cramped = paperwork > 0 && fit < min(160, paperwork)
+            let scroll: CGFloat? = paperwork > 0 ? (cramped ? paperwork : min(paperwork, fit)) : nil
+            ScrollView(cramped ? .vertical : []) {
                 VStack(spacing: 0) {
-                header(width: width, short: short)
-                if let captains, let previous = captains.returnTo {
-                    DockRule()
-                    HStack(spacing: 12) {
-                        Button {
-                            do { try captains.resume(previous.slot) }
-                            catch { store.reportUnavailableCaptain(error) }
-                        } label: {
-                            Label("Back to \(previous.callsign)", systemImage: "chevron.left")
-                                .padding(.horizontal, 6)
-                        }
-                        .buttonStyle(StationKeyStyle(expand: false))
-                        .keyboardShortcut(.cancelAction)
-                        .accessibilityIdentifier("license.cancel")
-                        .consoleHelp("Discard this unsigned draft and return to your captains.")
-                        Spacer(minLength: 0)
-                        if width >= 460 {
-                            Text(narrow ? "Unsigned" : "Your new captain is saved when you sign.")
-                                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
-                        }
-                    }
-                    .padding(.horizontal, inset).padding(.vertical, short ? 6 : 8)
-                }
-                if let notice = store.persistenceNotice {
-                    PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                }
-                DockRule()
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.top = $0 }
-                ScrollView {
                     VStack(spacing: 0) {
-                        if !narrow, proxy.size.height >= max(910, papers + 200),
-                           let station = store.catalog.stations[registry.ceres],
-                           let starter, let hull = store.catalog.hulls[starter.hull] {
-                            BerthPanorama(station: station, asset: hull.asset,
-                                          state: store.state, ship: starter)
-                                .frame(width: width, height: min(width * 0.405, proxy.size.height - papers))
-                                .clipped()
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
+                        header(width: width, short: short)
+                        if let captains, let previous = captains.returnTo {
                             DockRule()
+                            HStack(spacing: 12) {
+                                Button {
+                                    do { try captains.resume(previous.slot) }
+                                    catch { store.reportUnavailableCaptain(error) }
+                                } label: {
+                                    Label("Back to \(previous.callsign)", systemImage: "chevron.left")
+                                        .padding(.horizontal, 6)
+                                }
+                                .buttonStyle(StationKeyStyle(expand: false))
+                                .keyboardShortcut(.cancelAction)
+                                .accessibilityIdentifier("license.cancel")
+                                .consoleHelp("Discard this unsigned draft and return to your captains.")
+                                Spacer(minLength: 0)
+                                if width >= 460 {
+                                    Text(narrow ? "Unsigned" : "Your new captain is saved when you sign.")
+                                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                                }
+                            }
+                            .padding(.horizontal, inset).padding(.vertical, short ? 6 : 8)
                         }
-                        lives(width: width, inset: inset, short: short)
+                        if let notice = store.persistenceNotice {
+                            PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
+                        }
                         DockRule()
-                        let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
-                            AnyLayout(HStackLayout(alignment: short ? .top : .center, spacing: inset))
-                        layout {
-                            portraitPicker(size: photo, narrow: narrow)
-                            if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
-                            credentials(compact: width < 895)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.top = $0 }
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if !narrow, proxy.size.height >= max(910, papers + 200),
+                               let station = store.catalog.stations[registry.ceres],
+                               let starter, let hull = store.catalog.hulls[starter.hull] {
+                                BerthPanorama(station: station, asset: hull.asset,
+                                              state: store.state, ship: starter)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: min(width * 0.405, proxy.size.height - papers))
+                                    .clipped()
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                                DockRule()
+                            }
+                            lives(width: width, inset: inset, short: short)
+                            DockRule()
+                            let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
+                                AnyLayout(HStackLayout(alignment: short ? .top : .center, spacing: inset))
+                            layout {
+                                portraitPicker(size: photo, narrow: narrow)
+                                if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
+                                credentials(compact: width < 895)
+                            }
+                            .padding(.horizontal, inset)
+                            .padding(.vertical, returning || short ? 14 : inset)
                         }
-                        .padding(.horizontal, inset)
-                        .padding(.vertical, returning || short ? 14 : inset)
+                        // Flexible, so a legacy scroller never covers the trailing edge.
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperwork = $0 }
                     }
-                    .frame(width: width)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperwork = $0 }
-                }
-                .frame(height: scroll)
-                .scrollDismissesKeyboard(.interactively)
-                .scrollBounceBehavior(.basedOnSize)
-                .accessibilityIdentifier("license.paperwork")
-                VStack(spacing: 0) {
-                    DockRule()
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout.weight(.medium)).foregroundStyle(PortPalette.warning).padding(9)
+                    .frame(height: scroll)
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .accessibilityIdentifier("license.paperwork")
+                    VStack(spacing: 0) {
+                        DockRule()
+                        if let error {
+                            Label(error, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout.weight(.medium)).foregroundStyle(PortPalette.warning).padding(9)
+                        }
+                        footer(narrow: narrow, width: width, short: short)
                     }
-                    footer(narrow: narrow, width: width, short: short)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.bottom = $0 }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.bottom = $0 }
+                .frame(width: width)
+                // Until the paperwork is measured, cap the plate at the window.
+                .frame(maxHeight: scroll == nil ? room : nil)
+                .clipShape(ClippedPlate(cut: 14))
+                .background(RegistryPlate())
+                .padding(.vertical, cramped ? margin : 0)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .frame(width: width)
-            // Until the paperwork is measured, cap the plate at the window.
-            .frame(maxHeight: scroll == nil ? room : nil)
-            .clipShape(ClippedPlate(cut: 14))
-            .background(RegistryPlate())
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
@@ -452,7 +463,7 @@ struct CaptainRegistry: View {
                 let lane = offer.lane
                 let route = "\(store.catalog.portName(lane.origin)) → \(store.catalog.portName(lane.destination))"
                 let rider = lane.passenger.map { " · \($0.name) aboard" } ?? ""
-                let rate = offer.premiums.isEmpty ? "" : ", including \(offer.premiumDescription)"
+                let rate = offer.premiums.isEmpty ? "" : ", \(offer.premiumDescription) included,"
                 detail("shippingbox.fill", title: "First dispatch", tone: PortPalette.brass) {
                     Text("\(lane.name)  ·  \(route)").font(.system(size: 14, weight: .bold))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -460,7 +471,7 @@ struct CaptainRegistry: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Pays \(lane.payment.credits) before early-delivery bonuses\(rate)")
+                    Text("Pays \(lane.payment.credits)\(rate) before early-delivery bonuses")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -564,10 +575,13 @@ struct CaptainRegistry: View {
 /// clock and the live draft are untouched, and each origin is priced once.
 @MainActor
 private final class OpeningJobs {
+    /// Only signing is accepted before a license, and unsigned states are
+    /// never checkpointed, so the board a sample signing posts can only
+    /// change with a different store or berth, or a moved clock.
     private struct Desk: Equatable {
+        let store: ObjectIdentifier
         let time: GameTime
         let seed: UInt64?
-        let credits: Int
         let ship: ShipID?
     }
     private var offers: [CaptainOrigin: FreightOffer?] = [:]
@@ -575,7 +589,7 @@ private final class OpeningJobs {
 
     func offer(for origin: CaptainOrigin, store: GameStore, registry: MerchantRegistry) -> FreightOffer? {
         let state = store.state
-        let current = Desk(time: state.currentTime, seed: state.worldSeed, credits: state.player.credits,
+        let current = Desk(store: ObjectIdentifier(store), time: state.currentTime, seed: state.worldSeed,
                            ship: state.player.boardedShip?.id)
         if desk != current {
             desk = current
