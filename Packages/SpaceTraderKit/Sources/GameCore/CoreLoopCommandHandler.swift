@@ -96,6 +96,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return try next.surrender(item, quantity: quantity, at: station, ship: ship, catalog: catalog)
             case .refuel(let units, let station, let ship):
                 return try next.refuel(units, at: station, ship: ship, catalog: catalog)
+            case .convertEdition(let edition, let ship):
+                return try next.issue(edition, to: ship, catalog: catalog)
             case .customize(let ship, let name, let livery):
                 return try next.customize(ship, name: name, livery: livery)
             case .service(let quote):

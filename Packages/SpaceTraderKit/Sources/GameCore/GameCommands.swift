@@ -62,6 +62,7 @@ public enum GameCommand: Equatable, Sendable {
     /// see `ArrivalReport.settled`) and match the live quote exactly.
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil, after: Int? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
+    case convertEdition(FactoryEdition, ship: ShipID)
     case customize(ship: ShipID, name: String, livery: ShipLivery)
     indirect case service(ShipServiceQuote)
     indirect case install(OutfitQuote)

@@ -43,6 +43,7 @@ public struct ShipRecord: Codable, Equatable, Sendable {
         public let note: String
     }
 
+    public internal(set) var edition: FactoryEdition?
     public internal(set) var livery: ShipLivery = .factory
     public internal(set) var captain = ShipTotals()
     public internal(set) var previous = ShipTotals()
@@ -124,7 +125,8 @@ public enum ShipWear {
 }
 
 public extension ShipState {
-    var registration: String { String(format: "ST-%08X", UInt32(truncatingIfNeeded: shipFingerprint(id.rawValue))) }
+    var registration: String { Self.registration(for: id) }
+    internal static func registration(for id: ShipID) -> String { String(format: "ST-%08X", UInt32(truncatingIfNeeded: shipFingerprint(id.rawValue))) }
     var livery: ShipLivery { record.livery }
 
     static func registeredName(_ text: String) throws -> String {

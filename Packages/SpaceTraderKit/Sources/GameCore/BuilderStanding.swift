@@ -80,10 +80,13 @@ public struct BuilderRelationship: Codable, Equatable, Sendable, Identifiable {
     public let contact: BuilderContact
     /// How a captain earns the first letter.
     public let introduction: String
+    public let edition: FactoryEdition?
     public let rungs: [BuilderRung]
     public var id: String { contact.key }
 
-    package init(_ builder: Shipbuilder, contact: BuilderContact, introduction: String, rungs: [BuilderRung]) {
+    package init(_ builder: Shipbuilder, contact: BuilderContact, introduction: String, edition: FactoryEdition? = nil,
+                 rungs: [BuilderRung]) {
+        self.edition = edition
         self.builder = builder
         self.contact = contact
         self.introduction = introduction
@@ -328,6 +331,12 @@ extension MerchantRegistry {
                   catalog.hulls.values.contains(where: { $0.builder == relation.builder }),
                   !contact.name.isEmpty, !contact.role.isEmpty, !relation.introduction.isEmpty,
                   catalog.stations[contact.office] != nil, !relation.rungs.isEmpty else { throw invalid(contact.key) }
+            if let edition = relation.edition {
+                guard edition.builder == relation.builder, let trusted = relation.rungs.last,
+                      milestone(edition.invitation)?.condition == .received(trusted.moment),
+                      let job = commission(edition.commission), job.unlockedBy == edition.invitation,
+                      job.limit == 1, job.lanes.count == 1 else { throw invalid(contact.key) }
+            }
             var yards = Set<StationID>()
             for (index, rung) in relation.rungs.enumerated() {
                 guard !rung.title.isEmpty, let job = commission(rung.commission), job.unlockedBy == rung.moment,

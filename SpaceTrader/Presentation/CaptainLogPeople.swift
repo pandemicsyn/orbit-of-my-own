@@ -59,7 +59,7 @@ enum LogCast {
     /// and for notices no particular person signs.
     static func author(of moment: CaptainMoment, record: CaptainRecord, registry: MerchantRegistry,
                        catalog: GameCatalog) -> LogPerson? {
-        if let yard = registry.builders.first(where: { $0.rungs.contains { $0.moment == moment } }) {
+        if let yard = registry.builders.first(where: { $0.edition?.invitation == moment || $0.rungs.contains { $0.moment == moment } }) {
             return person(yard, catalog: catalog)
         }
         let origin = record.license.origin
@@ -84,7 +84,7 @@ enum LogCast {
     }
 
     static func builder(of commission: CaptainCommission, registry: MerchantRegistry) -> BuilderRelationship? {
-        registry.builders.first { $0.rungs.contains { $0.commission == commission } }
+        registry.builders.first { $0.edition?.commission == commission || $0.rungs.contains { $0.commission == commission } }
     }
 
     /// The card for one campaign contact. A built-in arc uses the game's
@@ -336,6 +336,7 @@ struct CaptainLogPeople {
             let author = LogCast.author(of: job, record: record, registry: registry, catalog: catalog)
             let key = author.map(enroll)
             let signed = state.activeJourney?.manifest.contract.flatMap { $0.commission == job.id ? $0 : nil }
+            if signed == nil && catalog.evaluationClosed(job.id, on: state.currentTime) { continue }
             standingWork.append(LogRequest(
                 id: "commission." + job.id.rawValue, source: .commission(job.id),
                 kind: LogCast.builder(of: job.id, registry: registry) == nil ? .commission : .builder,

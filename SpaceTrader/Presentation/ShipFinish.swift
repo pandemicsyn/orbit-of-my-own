@@ -11,12 +11,15 @@ import SwiftUI
 struct ShipFinish: Hashable {
     let asset: String
     let design: ShipDesign
+    let edition: FactoryEdition?
     let paint: ShipLivery
     let system: ShipSystem?
     let fitting: UtilityFitting?
     let cutaway: Bool
 
-    init(asset: String, design: ShipDesign, ship: ShipState?, paint: ShipLivery? = nil, cutaway: Bool = false) {
+    init(asset: String, design: ShipDesign, ship: ShipState?, paint: ShipLivery? = nil, cutaway: Bool = false,
+         previewEdition: FactoryEdition? = nil) {
+        self.edition = previewEdition ?? ship?.record.edition
         self.asset = asset
         self.cutaway = cutaway && asset != design.mapIcon
         self.design = design
@@ -26,9 +29,11 @@ struct ShipFinish: Hashable {
         self.fitting = asset == design.mapIcon ? nil : ship?.fitting
     }
 
-    init(_ model: ShipHullDefinition, ship: ShipState?, paint: ShipLivery? = nil, map: Bool = false, cutaway: Bool = false) {
+    init(_ model: ShipHullDefinition, ship: ShipState?, paint: ShipLivery? = nil, map: Bool = false, cutaway: Bool = false,
+         previewEdition: FactoryEdition? = nil) {
         self.init(asset: (map ? model.design.mapIcon : nil) ?? model.thumbnail(ship: ship),
-                  design: model.design, ship: ship, paint: paint ?? ship?.livery ?? model.factoryPaint, cutaway: cutaway)
+                  design: model.design, ship: ship, paint: paint ?? ship?.livery ?? model.factoryPaint, cutaway: cutaway,
+                  previewEdition: previewEdition)
     }
 
     @MainActor func texture(maxWidth: Int? = nil) -> SKTexture? {
@@ -111,6 +116,7 @@ enum ShipPainter {
             hash.combine(finish.system)
             hash.combine(finish.fitting)
             hash.combine(finish.paint)
+            hash.combine(finish.edition)
             hash.combine(finish.cutaway)
             hash.combine(width)
             return hash.finalize()
@@ -160,7 +166,7 @@ enum ShipPainter {
         let deck = finish.cutaway ? plan?.deck : nil
         let layers = [system, utility].compactMap { $0 }
         let plates = finish.design.plates
-        guard plates != nil || finish.paint != .factory || !layers.isEmpty || deck != nil || maxWidth != nil else { return nil }
+        guard finish.edition != nil || plates != nil || finish.paint != .factory || !layers.isEmpty || deck != nil || maxWidth != nil else { return nil }
         let key = Key(finish, maxWidth)
         if let lastFrame, lastKey?.isEqual(key) == true { return lastFrame }
         if let cached = cache.object(forKey: key) {
@@ -187,6 +193,9 @@ enum ShipPainter {
             ])
             result = context.createCGImage(grade, from: input.extent, format: .RGBA8, colorSpace: space) ?? result
         }
+        if let edition = finish.edition {
+            result = striped(result, edition: edition)
+        }
         if let deck {
             result = assemble(result, size: (width, height), sheet: sheet, layers: [deck],
                               interior: true, frame: base)
@@ -195,6 +204,32 @@ enum ShipPainter {
         lastFrame = result
         cache.setObject(result, forKey: key, cost: result.height * result.bytesPerRow)
         return result
+    }
+
+    /// Twin proof bands over the captain’s choice of paint. Source-atop
+    /// preserves the silhouette, including transparent gaps between spars.
+    private static func striped(_ base: CGImage, edition: FactoryEdition) -> CGImage {
+        guard let canvas = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return base }
+        let w = CGFloat(base.width), h = CGFloat(base.height)
+        canvas.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
+        canvas.setBlendMode(.sourceAtop)
+        canvas.concatenate(CGAffineTransform(a: w, b: 0, c: 0.18 * w, d: h, tx: -0.09 * w, ty: 0))
+        let accent: ShipLivery = switch edition {
+        case .slipstream: .lagoon
+        case .loadstar: .solar
+        case .anvil: .ember
+        case .thermocline: .indigo
+        }
+        canvas.setFillColor(gray: 0.06, alpha: 0.7)
+        canvas.fill(CGRect(x: 0.34, y: 0, width: 0.125, height: 1))
+        let rgb = accent.pigment
+        canvas.setFillColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 0.78)
+        canvas.fill(CGRect(x: 0.35, y: 0, width: 0.068, height: 1))
+        canvas.setFillColor(gray: 1, alpha: 0.85)
+        canvas.fill(CGRect(x: 0.432, y: 0, width: 0.022, height: 1))
+        return canvas.makeImage() ?? base
     }
 
     private static func assemble(
