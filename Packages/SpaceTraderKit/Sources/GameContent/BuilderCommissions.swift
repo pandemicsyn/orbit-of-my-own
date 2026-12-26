@@ -2,7 +2,7 @@ import Foundation
 import GameCore
 
 public extension BuilderContact {
-    /// Portrait keys match `character.builder.<key>` in the art catalog.
+    /// One portrait per contact. The app maps each key to its builder art.
     static let portraitKeys = ["kite", "meridian", "caldera", "pelagic"]
 }
 
@@ -41,11 +41,13 @@ public extension CaptainCommission {
 /// The work fits a starting Pipit, Cicada or Petrel. A standing account
 /// adds one larger lot for a small freighter. Each relationship awards the
 /// benefit an earlier license already carries, and never pays it twice.
+/// The standing accounts deliver to buyers and cargo no public lane posts,
+/// so twenty repeat loads never fill a shortfall a public run would use.
 extension ShippingNetwork {
     var builderRelationships: [BuilderRelationship] {
         [
             BuilderRelationship(.kite, contact: .init(key: "kite", name: "Nia Sato", role: "Dispatch chief", office: earth),
-                introduction: "Visit Earth-Luna Gateway after completing a delivery.", rungs: [
+                introduction: "Complete a delivery and visit Earth-Luna Gateway.", rungs: [
                     .init("Introduced", moment: .kiteIntroduction, commission: .kiteYardPost),
                     .init("Known", moment: .kiteKnown, commission: .kiteSprintSpares, yards: [mars]),
                     .init("Trusted", moment: BuilderPrivilege.mailRate.moment, commission: .kiteDispatch,
@@ -85,7 +87,7 @@ extension ShippingNetwork {
                                  "Both bags arrived sealed. The Arcadia counter will now sell you Dart drives and Longwing tanks for any Kite hull. Next I need sprint spares taken out to the Belt. Three loads.")),
             .init(BuilderPrivilege.mailRate.moment, when: .completed(.kiteSprintSpares), authorityAt: earth,
                   message: .init("Nia Sato · Kite Packet Works", "On the courier list",
-                                 "Three spares runs, no claims. You’re on our courier list: 15% more base pay on regular mail from any desk that posts it after today. Venus will fit our parts for you too. The standing dispatch is yours, {callsign}.")),
+                                 "Three spares runs, no claims. You’re on our courier list: 15% more base pay on regular mail posted from today. If an old courier rate already covers you, nothing changes. Venus will fit our parts too. The standing dispatch to Helios Forge is yours, {callsign}.")),
             .init(.meridianIntroduction, when: .deliveries(2, at: mars), authorityAt: mars,
                   message: .init("Bram Okeke · Meridian Freight", "A dealer who remembers manifests",
                                  "Captain {callsign}, Bram Okeke at the Arcadia lot. Twice now you’ve docked with a clean manifest. I need stores for delivery day, two loads. Look for Meridian lot stores in Jobs.")),
@@ -94,7 +96,7 @@ extension ShippingNetwork {
                                  "The lot is stocked and the buyers were fed. Our agent at Vesta will fit a Stacker or Relay on any Meridian hull you bring in. I have three demonstrator kits that need to reach our other yards.")),
             .init(BuilderPrivilege.hullRate.moment, when: .completed(.meridianDemonstrators), authorityAt: mars,
                   message: .init("Bram Okeke · Meridian Freight", "Dealer rate on file",
-                                 "Every kit arrived ready to show. I’ve put your license on the dealer list: 5% off any new Meridian ship. Callisto Freeport fits our parts for you now, and the dealer account has regular loads.")),
+                                 "Every kit arrived ready to show. Your license is on the dealer list: 5% off any new Meridian ship. If you kept a staff rate, it stays as it is. Callisto Freeport fits our parts for you now, and the dealer account has regular loads.")),
             .init(.calderaIntroduction, when: .any([.visited(mercury), .deliveries(3, at: nil)]), authorityAt: mercury,
                   message: .init("Darya Volkov · Caldera Heavy Industries", "Tackle for the rigging crews",
                                  "{callsign}. Darya Volkov, rigging at Helios Forge. The crews have seen your ship tie up. I need rigging tackle moved before the next lift. Two loads. Look for Caldera rigging tackle.")),
@@ -103,10 +105,10 @@ extension ShippingNetwork {
                                  "Nothing dropped, nothing bent. Earth-Luna drydock will fit Forge and Saddle on your Caldera hulls. The foundry needs test castings from the ore yards. Three loads.")),
             .init(BuilderPrivilege.partsRate.moment, when: .completed(.calderaCastings), authorityAt: mercury,
                   message: .init("Darya Volkov · Caldera Heavy Industries", "Shop rate",
-                                 "The castings passed. The crews have put you on the shop rate: 20% off new builder parts and utility fittings. Vesta’s works will fit our parts too. Ask for the yard account when you need work.")),
+                                 "The castings passed. The crews have put you on the shop rate: 20% off new builder parts and utility fittings. If you already had it, it doesn’t double. Vesta’s works will fit our parts too. Ask for the yard account when you need work.")),
             .init(.pelagicIntroduction, when: .any([.visited(venus), .visited(callisto)]), authorityAt: venus,
                   message: .init("Sol Almeida · Pelagic Orbital", "Heat is a cargo too",
-                                 "{callsign}, Sol Almeida, thermal bench at the Venus yard. I’m calibrating a cryo loop and need cold water from outside the inner worlds. Two loads. Look for Pelagic coolant samples.")),
+                                 "{callsign}, Sol Almeida, thermal bench at the Venus yard. I’m calibrating a cryo loop and need cold water from Ceres or Arcadia. Two loads. Look for Pelagic coolant samples.")),
             .init(.pelagicKnown, when: .completed(.pelagicSamples), authorityAt: venus,
                   message: .init("Sol Almeida · Pelagic Orbital", "A bench at Mining One",
                                  "Both samples held their temperature. Mining One will now fit Rime and Hadal on your Pelagic hulls. The loop needs cells next. Three loads from any desk that has them.")),
@@ -127,9 +129,9 @@ extension ShippingNetwork {
                 builderLane("Kite sprint spares", "kite.sprint-spares.mars", mars, ceres, machinery, 3, 1_980, 200, 120, 230, 90, 460),
             ]),
             .init(.kiteDispatch, sender: "Nia Sato", unlockedBy: BuilderPrivilege.mailRate.moment, limit: 20, lanes: [
-                builderLane("Kite standing dispatch", "kite.dispatch.earth", earth, venus, mail, 6, 1_380, 80, 30, 190, 16, 380),
-                builderLane("Kite standing dispatch", "kite.dispatch.venus", venus, earth, mail, 6, 1_320, 80, 30, 190, 16, 380),
-                builderLane("Kite heavy dispatch", "kite.dispatch.heavy", earth, mars, mail, 12, 2_450, 110, 44, 260, 25, 520),
+                builderLane("Kite standing dispatch", "kite.dispatch.earth", earth, mercury, mail, 6, 1_480, 150, 90, 200, 60, 400),
+                builderLane("Kite standing dispatch", "kite.dispatch.venus", venus, mercury, mail, 6, 1_260, 116, 64, 190, 40, 380),
+                builderLane("Kite heavy dispatch", "kite.dispatch.heavy", earth, mercury, mail, 12, 2_650, 150, 90, 270, 60, 540),
             ]),
             .init(.meridianLotStores, sender: "Bram Okeke", unlockedBy: .meridianIntroduction, limit: 2, lanes: [
                 builderLane("Meridian lot stores", "meridian.lot-stores.earth", earth, mars, food, 4, 1_320, 150, 95, 170, 70, 330),
@@ -140,35 +142,35 @@ extension ShippingNetwork {
                 builderLane("Meridian demonstrator kit", "meridian.demonstrators.earth", mars, earth, machinery, 3, 2_050, 160, 100, 220, 72, 440),
             ]),
             .init(.meridianAccount, sender: "Bram Okeke", unlockedBy: BuilderPrivilege.hullRate.moment, limit: 20, lanes: [
-                builderLane("Meridian dealer account", "meridian.account.cells", mars, earth, cells, 14, 1_650, 160, 100, 200, 72, 400),
-                builderLane("Meridian dealer account", "meridian.account.water", venus, earth, water, 10, 1_700, 165, 98, 210, 65, 420),
-                builderLane("Meridian fleet spares", "meridian.account.spares", earth, mars, machinery, 8, 3_700, 160, 100, 330, 72, 640),
+                builderLane("Meridian dealer account", "meridian.account.venus", venus, earth, machinery, 3, 1_950, 165, 98, 210, 65, 420),
+                builderLane("Meridian hull plate", "meridian.account.plate", ceres, venus, ore, 14, 1_700, 260, 180, 200, 140, 400),
+                builderLane("Meridian fleet spares", "meridian.account.spares", mars, earth, machinery, 8, 3_500, 160, 100, 320, 72, 620),
             ]),
             .init(.calderaTackle, sender: "Darya Volkov", unlockedBy: .calderaIntroduction, limit: 2, lanes: [
                 builderLane("Caldera rigging tackle", "caldera.tackle.mars", mars, ceres, machinery, 2, 1_500, 220, 150, 200, 110, 380),
-                builderLane("Caldera rigging tackle", "caldera.tackle.mercury", mercury, mars, machinery, 2, 1_600, 220, 150, 200, 110, 380),
+                builderLane("Caldera rigging tackle", "caldera.tackle.mercury", mercury, venus, machinery, 2, 1_300, 146, 84, 180, 59, 340),
             ]),
             .init(.calderaCastings, sender: "Darya Volkov", unlockedBy: .calderaKnown, limit: 3, lanes: [
-                builderLane("Caldera test castings", "caldera.castings.ceres", ceres, mercury, ore, 14, 2_150, 330, 240, 240, 180, 470),
+                builderLane("Caldera test castings", "caldera.castings.ceres", ceres, mars, ore, 14, 1_650, 226, 150, 200, 106, 400),
                 builderLane("Caldera test castings", "caldera.castings.callisto", callisto, mars, ore, 16, 2_300, 400, 310, 250, 260, 480),
             ]),
             .init(.calderaAccount, sender: "Darya Volkov", unlockedBy: BuilderPrivilege.partsRate.moment, limit: 20, lanes: [
-                builderLane("Caldera yard account", "caldera.account.venus", mercury, venus, machinery, 3, 2_400, 146, 84, 230, 59, 460),
-                builderLane("Caldera yard account", "caldera.account.cells", mercury, mars, cells, 16, 1_500, 220, 150, 170, 110, 340),
-                builderLane("Caldera heavy rigging", "caldera.account.rigging", mars, ceres, machinery, 8, 3_300, 240, 150, 320, 106, 620),
+                builderLane("Caldera yard account", "caldera.account.earth", earth, mercury, machinery, 3, 2_150, 150, 90, 220, 60, 420),
+                builderLane("Caldera crane returns", "caldera.account.cranes", venus, mercury, machinery, 3, 1_750, 116, 64, 200, 40, 380),
+                builderLane("Caldera heavy rigging", "caldera.account.rigging", earth, mercury, machinery, 8, 3_400, 150, 90, 320, 60, 620),
             ]),
             .init(.pelagicSamples, sender: "Sol Almeida", unlockedBy: .pelagicIntroduction, limit: 2, lanes: [
                 builderLane("Pelagic coolant samples", "pelagic.samples.ceres", ceres, venus, water, 6, 1_450, 260, 180, 180, 140, 360),
-                builderLane("Pelagic coolant samples", "pelagic.samples.callisto", callisto, venus, water, 6, 1_750, 400, 300, 200, 250, 400),
+                builderLane("Pelagic coolant samples", "pelagic.samples.mars", mars, venus, water, 6, 1_300, 250, 170, 170, 120, 340),
             ]),
             .init(.pelagicLoopCells, sender: "Sol Almeida", unlockedBy: .pelagicKnown, limit: 3, lanes: [
                 builderLane("Pelagic loop cells", "pelagic.cells.mercury", mercury, venus, cells, 12, 1_350, 146, 84, 150, 59, 300),
-                builderLane("Pelagic loop cells", "pelagic.cells.callisto", callisto, venus, cells, 12, 2_350, 400, 300, 240, 250, 470),
+                builderLane("Pelagic loop cells", "pelagic.cells.mars", mars, venus, cells, 12, 1_700, 250, 170, 200, 120, 400),
             ]),
             .init(.pelagicAccount, sender: "Sol Almeida", unlockedBy: .pelagicTrusted, limit: 20, lanes: [
-                builderLane("Pelagic thermal account", "pelagic.account.mercury", venus, mercury, water, 8, 1_350, 100, 45, 170, 25, 340),
-                builderLane("Pelagic thermal account", "pelagic.account.ceres", callisto, ceres, cells, 14, 1_900, 280, 193, 220, 160, 440),
-                builderLane("Pelagic bench supply", "pelagic.account.bench", callisto, venus, cells, 24, 3_000, 400, 300, 300, 250, 580),
+                builderLane("Pelagic heat exchangers", "pelagic.account.exchangers", venus, mercury, machinery, 2, 1_450, 116, 64, 170, 40, 340),
+                builderLane("Pelagic radiator billets", "pelagic.account.billets", ceres, venus, ore, 14, 1_750, 260, 180, 200, 140, 400),
+                builderLane("Pelagic billet train", "pelagic.account.train", ceres, venus, ore, 22, 2_550, 260, 180, 260, 140, 500),
             ]),
         ]
     }

@@ -149,7 +149,7 @@ struct BuilderStandingTests {
         let pelagic = try #require(game.state.builderStanding(for: .pelagic, in: game.catalog))
         #expect(pelagic.rung == 0 && pelagic.title == "Introduced")
         #expect(pelagic.commission == .pelagicSamples && pelagic.remaining == 2)
-        #expect(pelagic.ports == [ceres, callisto])
+        #expect(pelagic.ports == [ceres, mars])
         #expect(pelagic.next?.rung == 1 && pelagic.next?.remaining == 2 && pelagic.next?.yards == [ceres])
         let captain = try #require(game.state.captain)
         #expect(captain.message(.pelagicIntroduction, catalog: game.catalog).from.hasPrefix("Sol Almeida"))
@@ -335,5 +335,50 @@ struct BuilderStandingTests {
         #expect(!game.state.hasCareerPremiums(invented, catalog: game.catalog))
         let genuine = try #require(FreightOffer(lane: post, time: signed.postedAt, premiums: [.courierRate]))
         #expect(game.state.hasCareerPremiums(genuine, catalog: game.catalog))
+    }
+
+    @Test func standingAccountsServeBuyersNoPublicLanePosts() throws {
+        let game = try OrderTestRun(origin: .ownName)
+        let catalog = game.catalog
+        let registry = try #require(catalog.registry)
+        let ladders = Set(registry.builders.flatMap { $0.rungs.map(\.commission) })
+        var public_: [(StationID, CommodityID)] = (catalog.freightLanes + catalog.settlementLanes +
+            game.state.industryRelief(catalog: catalog) +
+            registry.commissions.filter { !ladders.contains($0.id) }.flatMap(\.lanes)).map { ($0.destination, $0.commodity) }
+        public_ += catalog.stories.flatMap(\.orders).map { ($0.destination, $0.commodity) }
+        public_ += catalog.supplyPrograms.flatMap(\.calls).map { ($0.destination, $0.commodity) }
+        for relation in registry.builders {
+            let account = try #require(registry.commission(relation.rungs[2].commission))
+            for lane in account.lanes {
+                #expect(!public_.contains { $0 == (lane.destination, lane.commodity) }, "\(lane.id.rawValue) shares a buyer")
+            }
+        }
+    }
+
+    @Test func everyBuilderLaneHasAPlanFromItsOrigin() throws {
+        let registry = try #require(GameContent.newCareer.catalog.registry)
+        var unplanned = Set(registry.builders.flatMap { relation in
+            relation.rungs.flatMap { registry.commission($0.commission)?.lanes.map(\.id) ?? [] }
+        })
+        for origin in [CaptainOrigin.ownName, .offWatch, .dockworker] {
+            for rung in 0...2 {
+                var game = try OrderTestRun(origin: origin)
+                try game.promoteAll(to: rung)
+                for relation in registry.builders {
+                    let job = try #require(registry.commission(relation.rungs[rung].commission))
+                    for lane in job.lanes where unplanned.contains(lane.id) {
+                        var probe = game
+                        probe.state.player.currentStation = lane.origin
+                        probe.state.player.credits = 20_000
+                        probe.state.board = .posted(for: probe.state, catalog: probe.catalog)
+                        let desk = FreightDesk(state: probe.state, catalog: probe.catalog, planner: planner,
+                                               windows: false, profiles: [.economy])
+                        if desk.jobs.first(where: { $0.offer.lane.id == lane.id })?.best != nil { unplanned.remove(lane.id) }
+                    }
+                }
+            }
+        }
+        // Only each account's larger lot waits for a small freighter.
+        #expect(unplanned.isSubset(of: ["meridian.account.spares", "caldera.account.rigging", "pelagic.account.train"]), "\(unplanned)")
     }
 }
