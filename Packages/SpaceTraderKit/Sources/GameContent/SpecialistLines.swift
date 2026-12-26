@@ -53,14 +53,14 @@ extension ShippingNetwork {
                         priorityDays: 28, priorityBonus: 1_210, requires: [.expressPost, .secureMail]),
             FreightLane("Executive charter · Postal board", id: "express.board", from: earth, to: mars, cargo: mail,
                         quantity: 6, reserve: 109, payment: 4_260, days: 56, earlyDays: 23, earlyBonus: 480,
-                        priorityDays: 15, priorityBonus: 960, requires: [.luxuryCabin, .expressPost], passenger: .init(
+                        priorityDays: 15, priorityBonus: 960, requires: [.luxuryCabin, .expressPost], minimumRepostDays: 210, passenger: .init(
                             .nellWard, fare: 2_750,
                             request: "I chair the postal board this year. Give me a private table and six pods of ballots. We vote on night service at Arcadia.",
                             arrival: "We kept the night run. My first letter goes to the lone clerk on that shift."
                         )),
             FreightLane("Executive charter · Flight school", id: "express.school", from: mars, to: earth, cargo: mail,
                         quantity: 5, reserve: 116, payment: 4_130, days: 55, earlyDays: 22, earlyBonus: 460,
-                        priorityDays: 14, priorityBonus: 890, requires: [.luxuryCabin, .expressPost], passenger: .init(
+                        priorityDays: 14, priorityBonus: 890, requires: [.luxuryCabin, .expressPost], minimumRepostDays: 210, passenger: .init(
                             .tessLin, fare: 2_680,
                             request: "The pilots elected me director. I need a quiet cabin to review five pods of applications before we reach Luna.",
                             arrival: "See that crowd at the rail? Three of them start their first watch tonight."
@@ -108,14 +108,14 @@ extension ShippingNetwork {
                         priorityDays: 36, priorityBonus: 3_630, requires: [.deepPacket, .secureMail]),
             FreightLane("Diplomatic charter · Skimmer rights", id: "packet.envoy", from: neptune, to: titan, cargo: mail,
                         quantity: 8, reserve: 146, payment: 12_250, days: 155, earlyDays: 76, earlyBonus: 1_180,
-                        priorityDays: 49, priorityBonus: 2_680, requires: [.deepPacket, .luxuryCabin], passenger: .init(
+                        priorityDays: 49, priorityBonus: 2_680, requires: [.deepPacket, .luxuryCabin], minimumRepostDays: 360, passenger: .init(
                             .miraSen, fare: 7_850,
                             request: "Far Sound has asked me to negotiate the cloud boundary. I need a private cabin for the eight survey records under seal.",
                             arrival: "Both delegations brought the same map. We might yet open that corridor."
                         )),
             FreightLane("Diplomatic charter · Ice accord", id: "packet.accord", from: titan, to: neptune, cargo: mail,
                         quantity: 9, reserve: 145, payment: 12_560, days: 158, earlyDays: 74, earlyBonus: 1_260,
-                        priorityDays: 48, priorityBonus: 2_850, requires: [.deepPacket, .luxuryCabin], passenger: .init(
+                        priorityDays: 48, priorityBonus: 2_850, requires: [.deepPacket, .luxuryCabin], minimumRepostDays: 360, passenger: .init(
                             .ariBell, fare: 8_100,
                             request: "I speak for the cutters at the treaty table. Keep the cabin private until I hand over all nine copies of the accord.",
                             arrival: "They put the youngest cutter’s name first. He gets to sign for the whole night shift."

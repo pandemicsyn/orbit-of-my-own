@@ -263,6 +263,13 @@ struct FreightJobsView: View {
                         .background(PortPalette.instrument)
                     DockRule()
                     VoyagePlanStrip(dock: dock)
+                    if let guest = dock.state.nextReturningCharter(in: dock.catalog) {
+                        Text("\(guest.name) eligible from \(GameTimeText.stamp(guest.eligible)) · Posts on board refresh if the destination warehouse needs the load.")
+                            .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                        DockRule()
+                    }
                     if let region = dock.catalog.belt, region.hub == dock.port,
                        let claim = dock.state.beltClaim(in: dock.catalog) {
                         BeltPosting(region: region, claim: claim, now: dock.state.currentTime)

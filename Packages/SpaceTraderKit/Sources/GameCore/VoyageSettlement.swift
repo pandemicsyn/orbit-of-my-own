@@ -51,6 +51,7 @@ extension GameState {
         // buyer: a layover, refusal, lapse or release records nothing.
         let paid = (arrival.delivered.map { [$0] } ?? []).filter { $0.payout(at: journey.arrivesAt) > 0 } +
             arrival.deliveredThrough.filter { $0.sale.proceeds > 0 }.map(\.job.offer)
+        ledger.recordCharters(paid, at: journey.arrivesAt, catalog: catalog)
         recordPublicDeliveries(paid, catalog: catalog)
         try ledger.recordJobs(receipt)
         try ledger.recordPassengers(receipt)
