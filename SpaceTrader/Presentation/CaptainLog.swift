@@ -130,7 +130,7 @@ enum CaptainLogDesk: String, CaseIterable, Identifiable {
         case .mail: "Requests waiting on you and every letter, newest first"
         case .people: "Everyone who has written and what they remember"
         case .standing: "Ports you have reached and your regular-customer rates"
-        case .shipbuilders: "Builder letters and private commissions"
+        case .shipbuilders: "Builder contacts and their private work"
         case .license: "Your license, origin and benefit"
         }
     }
@@ -139,7 +139,6 @@ enum CaptainLogDesk: String, CaseIterable, Identifiable {
 /// Frozen identifiers and dates come from the log. Live jobs are resolved
 /// again using the active hull, cargo, prices and current departure options.
 struct CaptainLog: View {
-    @Environment(\.openWire) private var openWire
     @Environment(\.shipbuildersDesk) private var shipbuilders
     let store: GameStore
     let record: CaptainRecord
@@ -148,9 +147,12 @@ struct CaptainLog: View {
     let close: () -> Void
     @State private var desk: CaptainLogDesk
     @State private var person: LogPerson.Key?
-    /// Letters that were unread when the log opened keep their tag until
-    /// it closes, even though opening marks them read.
+    /// License entries that were unread when they reached the open log.
+    /// They keep their tag until it closes, even once they are marked read.
     @State private var unread: Set<CaptainMoment>
+    /// Personal campaign letters, taken before reading clears them, so the
+    /// right request or reply stays tagged NEW while the log is open.
+    @State private var fresh: Set<PersonalMailItem>
 
     init(store: GameStore, record: CaptainRecord, registry: MerchantRegistry, dock: Dock? = nil,
          desk: CaptainLogDesk = .mail, close: @escaping () -> Void) {
@@ -160,12 +162,20 @@ struct CaptainLog: View {
         self.dock = dock
         self.close = close
         _desk = State(initialValue: desk)
-        _unread = State(initialValue: Set(record.log.dropFirst(record.readCount).map(\.id)))
+        _unread = State(initialValue: Self.unseen(record))
+        _fresh = State(initialValue: Set(store.state.unreadPersonalMail))
+    }
+
+    /// The captain's own postcard is never news to them.
+    private static func unseen(_ record: CaptainRecord) -> Set<CaptainMoment> {
+        Set(record.log.dropFirst(record.readCount).map(\.id)).subtracting([.postcard])
     }
 
     private var catalog: GameCatalog { store.catalog }
     private var state: GameState { store.state }
     private var license: CaptainLicense { record.license }
+    /// Changes whenever a letter arrives, wherever the log is showing.
+    private var arrivals: [Int] { [record.log.count, record.unreadPersonalLetters] }
 
     var body: some View {
         let cast = CaptainLogPeople(state: state, catalog: catalog, record: record, registry: registry)
@@ -204,15 +214,29 @@ struct CaptainLog: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
-        .onAppear { if record.hasMail { store.send(.readCaptainLog) } }
+        .onAppear(perform: absorb)
+        .onChange(of: arrivals) { absorb() }
+        .onChange(of: desk) { absorb() }
         .onChange(of: license) {
             // Another career in the same window: its own unread letters.
             person = nil
             desk = .mail
-            unread = Set(record.log.dropFirst(record.readCount).map(\.id))
-            if record.hasMail { store.send(.readCaptainLog) }
+            unread = Self.unseen(record)
+            fresh = Set(state.unreadPersonalMail)
+            absorb()
         }
+        // Contain, so the close key, tabs and actions keep their own IDs.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("captain.panel")
+    }
+
+    /// Tag whatever has arrived, then mark it read while Mail is showing.
+    /// Mail that lands on another desk stays unread until Mail opens.
+    private func absorb() {
+        guard let now = store.state.captain else { return }
+        unread.formUnion(Self.unseen(now))
+        fresh.formUnion(store.state.unreadPersonalMail)
+        if desk == .mail && now.hasMail { store.send(.readCaptainLog) }
     }
 
     // MARK: Frame
@@ -223,6 +247,7 @@ struct CaptainLog: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Captain’s log").font(.system(size: 26, weight: .heavy).width(.condensed))
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("captain.title")
                 if !narrow {
                     Text("Personal channel  ·  " + whereabouts)
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -280,8 +305,8 @@ struct CaptainLog: View {
 
     private func badge(_ item: CaptainLogDesk, _ cast: CaptainLogPeople) -> Int {
         switch item {
-        // Standing commissions don't light the key; only answers do.
-        case .mail: cast.waiting.filter { $0.needsAnswer && $0.deadline != nil }.count + unread.count
+        // Standing commissions don't light the key; only answers and news do.
+        case .mail: cast.waiting.filter(\.needsAnswer).count + unread.count + fresh.filter { $0.part == .reply }.count
         case .people: cast.people.filter { $0.waiting > 0 }.count
         default: 0
         }
@@ -329,7 +354,7 @@ struct CaptainLog: View {
             }
             .buttonStyle(.console)
             .keyboardShortcut(item.shortcut, modifiers: .command)
-            .accessibilityLabel(item.title + (count > 0 ? ", \(count) waiting" : ""))
+            .accessibilityLabel(item.title + (count > 0 ? ", \(count) new or waiting" : ""))
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("captain.tab." + item.rawValue)
             .help(item.hint + " · ⌘" + String(item.shortcut.character))
@@ -349,7 +374,7 @@ struct CaptainLog: View {
         let pad: CGFloat = narrow ? 14 : 24
         switch desk {
         case .mail:
-            WorkPane { column(mail(cast, narrow: narrow).padding(pad)) }
+            WorkPane { column(mail(cast).padding(pad)) }
         case .people:
             if let person, let card = cast.person(person) {
                 WorkPane { column(detail(card, cast).padding(pad)) }
@@ -361,9 +386,14 @@ struct CaptainLog: View {
         case .shipbuilders:
             if let shipbuilders {
                 shipbuilders.content(store, dock, close)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("captain.shipbuilders")
             } else {
-                WorkPane { column(builders(cast).padding(pad)).accessibilityIdentifier("captain.shipbuilders") }
+                WorkPane {
+                    column(builders(cast).padding(pad))
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("captain.shipbuilders")
+                }
             }
         case .license:
             WorkPane { column(licenseDesk.padding(pad)) }
@@ -375,33 +405,61 @@ struct CaptainLog: View {
         view.frame(maxWidth: maxWidth, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func meet(_ key: LogPerson.Key) {
+        desk = .people
+        person = key
+    }
+
     // MARK: Mail
 
-    private func mail(_ cast: CaptainLogPeople, narrow: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
+    private func mail(_ cast: CaptainLogPeople) -> some View {
+        let open = cast.waiting.filter(\.needsAnswer).count
+        let standing = cast.commissions.filter { $0.kind == .commission }
+        let yardWork = cast.commissions.filter { $0.kind == .builder }.count
+        let history = channel
+        return VStack(alignment: .leading, spacing: 16) {
             if !cast.waiting.isEmpty {
-                let open = cast.waiting.filter(\.needsAnswer).count
                 InstrumentLabel(open > 0 ? "Waiting on you  ·  \(open)" : "Under way", tone: PortPalette.brass)
                 ForEach(cast.waiting) { ask in
-                    LogRequestCard(store: store, ask: ask, person: cast.person(ask.person), dock: dock,
-                                   registry: registry, record: record, close: close)
+                    LogRequestCard(store: store, ask: ask, person: cast.person(ask.person), cast: cast,
+                                   fresh: isNew(ask), dock: dock, close: close, meet: meet)
                 }
-                DockRule()
             }
-            InstrumentLabel("Personal channel", tone: PortPalette.keyLight)
-            ForEach(channel) { item in
+            if !standing.isEmpty || yardWork > 0 {
+                InstrumentLabel("Standing work", tone: PortPalette.keyLight)
+                ForEach(standing) { ask in
+                    LogCommissionLine(store: store, ask: ask, person: cast.person(ask.person), record: record,
+                                      registry: registry, dock: dock, close: close)
+                }
+                if yardWork > 0 {
+                    Button { desk = .shipbuilders } label: {
+                        Label(yardWork == 1 ? "1 shipbuilder commission  ·  Shipbuilders"
+                                            : "\(yardWork) shipbuilder commissions  ·  Shipbuilders",
+                              systemImage: "wrench.and.screwdriver")
+                    }
+                    .buttonStyle(StationKeyStyle(expand: false))
+                    .help("Builder work is listed on the Shipbuilders desk · ⌘4")
+                    .accessibilityIdentifier("captain.mail.shipbuilders")
+                }
+            }
+            if !cast.waiting.isEmpty || !standing.isEmpty || yardWork > 0 { DockRule() }
+            InstrumentLabel("Letters", tone: PortPalette.keyLight)
+            if history.isEmpty {
+                Text("No letters yet. People write as your career builds a name.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
+            ForEach(history) { item in
                 switch item {
                 case .moment(let entry):
                     LogLetter(store: store, record: record, registry: registry, entry: entry,
                               // The captain's own postcard stays signed by the captain.
-                              person: entry.id == .postcard ? nil : LogCast.author(of: entry.id, origin: license.origin)
-                                  .flatMap { cast.person(.builtIn($0)) },
-                              fresh: unread.contains(entry.id), dock: dock, close: close)
+                              person: entry.id == .postcard ? nil
+                                  : LogCast.author(of: entry.id, record: record, registry: registry, catalog: catalog)
+                                      .flatMap { cast.person($0.key) },
+                              fresh: unread.contains(entry.id), dock: dock, close: close, meet: meet)
                 case .dispatch(let run, let visit):
-                    LogDispatch(store: store, run: run, visit: visit, cast: cast, dock: dock, close: close) { key in
-                        desk = .people
-                        person = key
-                    }
+                    LogDispatch(store: store, run: run, visit: visit, cast: cast,
+                                fresh: fresh.isNew(visit, in: run), dock: dock, close: close, meet: meet)
                 }
                 DockRule()
             }
@@ -409,6 +467,13 @@ struct CaptainLog: View {
             Text(license.origin.story).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func isNew(_ ask: LogRequest) -> Bool {
+        guard case .campaign(let id, let step) = ask.source,
+              let run = state.campaigns.first(where: { $0.id == id }),
+              let visit = run.visits.last(where: { $0.id == step }) else { return false }
+        return fresh.isNew(.request, of: visit, in: run)
     }
 
     enum ChannelItem: Identifiable {
@@ -430,11 +495,13 @@ struct CaptainLog: View {
         }
     }
 
-    /// Newest first: personal letters and every published dispatch.
+    /// Newest first: license letters and every settled dispatch. An open
+    /// dispatch is shown once, as its request above.
     private var channel: [ChannelItem] {
         let letters = record.log.map(ChannelItem.moment)
         let dispatches = state.correspondence.flatMap { run in
-            run.visits.filter { catalog.campaign(run.source)?.step($0.id) != nil }.map { ChannelItem.dispatch(run, $0) }
+            run.visits.filter { $0.decision != nil && catalog.campaign(run.source)?.step($0.id) != nil }
+                .map { ChannelItem.dispatch(run, $0) }
         }
         return (letters + dispatches).enumerated().sorted { lhs, rhs in
             lhs.element.at == rhs.element.at ? lhs.offset > rhs.offset : lhs.element.at > rhs.element.at
@@ -481,12 +548,17 @@ struct CaptainLog: View {
                     }
                 }
             }
-            let asks = cast.waiting.filter { $0.person == card.key }
+            let asks = cast.requests(for: card.key)
             if !asks.isEmpty {
                 InstrumentLabel("Waiting on you", tone: PortPalette.brass)
                 ForEach(asks) { ask in
-                    LogRequestCard(store: store, ask: ask, person: card, dock: dock, registry: registry,
-                                   record: record, close: close)
+                    if ask.isCampaign {
+                        LogRequestCard(store: store, ask: ask, person: card, cast: cast, fresh: isNew(ask),
+                                       dock: dock, close: close)
+                    } else {
+                        LogCommissionLine(store: store, ask: ask, person: card, record: record, registry: registry,
+                                          dock: dock, close: close)
+                    }
                 }
             }
             InstrumentLabel("What \(card.name) remembers", tone: PortPalette.keyLight)
@@ -497,6 +569,7 @@ struct CaptainLog: View {
                 LogMemoryRow(memory: memory, now: state.currentTime)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("captain.person." + card.id)
     }
 
@@ -548,24 +621,35 @@ struct CaptainLog: View {
     // MARK: Shipbuilders
 
     private func builders(_ cast: CaptainLogPeople) -> some View {
-        let yards = cast.people.filter { $0.circle == .builder }
+        let yards = cast.people.filter(\.isBuilder)
+        let work = cast.commissions.filter { $0.kind == .builder }
         return VStack(alignment: .leading, spacing: 16) {
             InstrumentLabel("Shipbuilders", tone: PortPalette.keyLight)
-            Text("Letters from the yards and the private work you’ve been offered. Builder terms you earn will be filed here.")
+            Text("The yards that write to you and the private work they offer.")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            if !yards.isEmpty {
+            if yards.isEmpty {
+                Text("No builder has written yet. Deliveries to their home ports get you noticed.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 12, alignment: .top)],
                           alignment: .leading, spacing: 12) {
                     ForEach(yards) { card in
-                        LogPersonKey(person: card, now: state.currentTime) {
-                            desk = .people
-                            person = card.key
-                        }
+                        LogPersonKey(person: card, now: state.currentTime) { meet(card.key) }
                     }
                 }
             }
-            DockRule()
-            PrivateCommissions(store: store, record: record, registry: registry, dock: dock, close: close)
+            if !work.isEmpty {
+                DockRule()
+                InstrumentLabel("Builder commissions", tone: PortPalette.keyLight)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(work) { ask in
+                        LogCommissionLine(store: store, ask: ask, person: cast.person(ask.person), record: record,
+                                          registry: registry, dock: dock, close: close)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("captain.commissions")
+            }
         }
     }
 
@@ -640,7 +724,7 @@ struct LogFace: View {
                 .accessibilityHidden(true)
         } else {
             WireSeal(mark: .initials(person?.name ?? fallback),
-                     tone: person?.circle == .guest ? PortPalette.instrumentBlue : PortPalette.brass)
+                     tone: person?.isGuest == true ? PortPalette.instrumentBlue : PortPalette.brass)
                 .scaleEffect(side / 66).frame(width: side, height: side)
         }
     }
@@ -651,6 +735,36 @@ enum LogDate {
     static func text(_ at: GameTime, now: GameTime) -> String {
         let age = now.elapsedSeconds - at.elapsedSeconds
         return GameTimeText.day(at) + (age >= 365 * 86_400 ? "  ·  " + GameTimeText.duration(age) + " ago" : "")
+    }
+}
+
+/// Posted terms, without guessing at fuel or flight costs: the gross pay
+/// and the most a fast delivery adds.
+enum LogPay {
+    static func gross(_ lane: FreightLane) -> String { lane.payment.credits }
+
+    static func bonus(_ lane: FreightLane) -> String? {
+        let most = max(lane.earlyBonus, lane.priorityBonus)
+        return most > 0 ? "+ up to \(most.credits) early" : nil
+    }
+
+    static func cargo(_ lane: FreightLane, catalog: GameCatalog) -> String {
+        "\(lane.quantity) × \(catalog.good(lane.commodity))"
+    }
+
+    static func route(_ lane: FreightLane, catalog: GameCatalog) -> String {
+        catalog.portName(lane.origin) + " → " + catalog.portName(lane.destination)
+    }
+}
+
+private struct NewTag: View {
+    var label = "New letter"
+
+    var body: some View {
+        Text("NEW").font(.system(size: 10, weight: .heavy, design: .monospaced))
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .foregroundStyle(PortPalette.actionInk).background(PortPalette.keyLight, in: Capsule())
+            .accessibilityLabel(label)
     }
 }
 
@@ -741,6 +855,7 @@ private struct LogLetter: View {
     let fresh: Bool
     let dock: Dock?
     let close: () -> Void
+    let meet: (LogPerson.Key) -> Void
 
     private var catalog: GameCatalog { store.catalog }
     private var license: CaptainLicense { record.license }
@@ -753,12 +868,7 @@ private struct LogLetter: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 7) {
                         Text(note.subject).font(.system(size: 17, weight: .bold))
-                        if fresh {
-                            Text("NEW").font(.system(size: 10, weight: .heavy, design: .monospaced))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .foregroundStyle(PortPalette.actionInk).background(PortPalette.keyLight, in: Capsule())
-                                .accessibilityLabel("New letter")
-                        }
+                        if fresh { NewTag() }
                     }
                     Text(person?.name ?? note.from).font(.callout.weight(.semibold))
                         .foregroundStyle(PortPalette.instrumentBlue)
@@ -805,7 +915,9 @@ private struct LogLetter: View {
                     .accessibilityHidden(true)
             }
             if entry.id == registry.postcardPrompt && !record.received(.postcard) {
-                Button { store.send(.sendPostcard); store.send(.readCaptainLog) } label: {
+                // Posting files the card in the log; the open log marks it
+                // read with whatever else it is already showing, and no more.
+                Button { store.send(.sendPostcard) } label: {
                     Label("Send postcard to Tamsin", systemImage: "paperplane.fill")
                 }
                 .buttonStyle(StationKeyStyle(primary: true, expand: false))
@@ -814,12 +926,16 @@ private struct LogLetter: View {
         }
         .padding(fresh ? 10 : 0)
         .background(fresh ? PortPalette.brass.opacity(0.07) : .clear, in: ClippedPlate())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("captain.letter." + entry.id.rawValue)
     }
 
     @ViewBuilder private func face(_ from: String) -> some View {
-        if person != nil {
-            LogFace(person: person, side: 46)
+        if let person {
+            Button { meet(person.key) } label: { LogFace(person: person, side: 46) }
+                .buttonStyle(.console)
+                .help("Read what \(person.name) remembers")
+                .accessibilityLabel("Open " + person.name)
         } else if entry.id == .gardens || entry.id == .postcard {
             CaptainPhoto(portrait: license.portrait, side: 46)
         } else if let art = authority {
@@ -835,23 +951,23 @@ private struct LogLetter: View {
     }
 }
 
-/// A campaign letter in the channel. Its reply and outcome stay in the
-/// Inbox, which this links to.
+/// A settled campaign letter in the history, with the reply it earned.
+/// The whole thread, and anything it set off, stays in the Inbox.
 private struct LogDispatch: View {
     @Environment(\.openWire) private var openWire
     let store: GameStore
     let run: CampaignRun
     let visit: CampaignRun.Visit
     let cast: CaptainLogPeople
+    let fresh: Bool
     let dock: Dock?
     let close: () -> Void
     let meet: (LogPerson.Key) -> Void
 
     var body: some View {
         let catalog = store.catalog
-        if let arc = catalog.campaign(run.source), let step = arc.step(visit.id) {
-            let key: LogPerson.Key = LogCast.trusted(run.source, in: catalog)
-                ? .builtIn(step.sender) : .guest(namespace: run.source.namespace, contact: step.sender)
+        if let arc = catalog.campaign(run.source), let step = arc.step(visit.id), let decision = visit.decision {
+            let key = LogCast.person(step.sender, in: arc, source: run.source, catalog: catalog).key
             let card = cast.person(key)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -860,206 +976,306 @@ private struct LogDispatch: View {
                         .help("Read what \(card?.name ?? step.sender) remembers")
                         .accessibilityLabel("Open " + (card?.name ?? step.sender))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(arc.title).font(.system(size: 17, weight: .bold))
-                        Text(card?.signature(beside: arc.title) ?? step.sender)
+                        HStack(spacing: 7) {
+                            Text(arc.title).font(.system(size: 17, weight: .bold))
+                            if fresh { NewTag(label: "New reply") }
+                        }
+                        Text(card?.signature ?? step.sender)
                             .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
                     }
                     Spacer(minLength: 0)
                     Text(LogDate.text(visit.openedAt, now: store.state.currentTime)).font(.caption.monospacedDigit())
                         .foregroundStyle(PortPalette.secondaryInk)
                 }
-                Text(step.message).font(.system(size: 15)).lineSpacing(3).lineLimit(5)
+                Text(step.message).font(.system(size: 15)).lineSpacing(3).lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    status
-                    Spacer(minLength: 6)
-                    Button {
-                        close()
-                        openWire.campaign(run, dock: dock)
-                    } label: {
-                        Label("Open in Inbox", systemImage: "tray.full")
-                    }
-                    .buttonStyle(StationKeyStyle(expand: false))
-                    .help("Read the whole dispatch in System Wire → Inbox")
-                    .accessibilityIdentifier("captain.dispatch.\(run.id)/\(visit.id)")
+                status(decision, job: step.jobs.first { $0.id == decision.job }?.name)
+                if let reply = decision.outcome(in: step)?.message, !reply.isEmpty {
+                    Text(reply).font(.callout).lineSpacing(2).foregroundStyle(PortPalette.ink).lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) { Rectangle().fill(PortPalette.seam).frame(width: 2) }
                 }
+                Button {
+                    close()
+                    openWire.campaign(run, dock: dock)
+                } label: {
+                    Label("Open in Inbox", systemImage: "tray.full")
+                }
+                .buttonStyle(StationKeyStyle(expand: false))
+                .help("Read the whole thread in System Wire → Inbox")
+                .accessibilityIdentifier("captain.dispatch.\(run.id)/\(visit.id)")
             }
+            .padding(fresh ? 10 : 0)
+            .background(fresh ? PortPalette.brass.opacity(0.07) : .clear, in: ClippedPlate())
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("captain.history.\(run.id)/\(visit.id)")
         }
     }
 
-    @ViewBuilder private var status: some View {
-        if let decision = visit.decision {
-            let (text, tone): (String, Color) = switch decision.reason {
-            case .delivered: ("Delivered", PortPalette.good)
-            case .declined: ("Declined", PortPalette.brass)
-            case .missed: ("Deadline passed", PortPalette.warning)
-            }
-            Label(text + "  ·  " + GameTimeText.day(decision.at), systemImage: "checkmark.seal")
-                .font(.callout.bold()).foregroundStyle(tone)
-        } else if let ask = cast.waiting.first(where: { $0.id == "\(run.id)/\(visit.id)" }), ask.carrying != nil {
-            Label("Signed  ·  aboard, due " + GameTimeText.day(visit.deadline), systemImage: "shippingbox.fill")
-                .font(.callout.bold()).foregroundStyle(PortPalette.good)
-        } else if store.state.currentTime >= visit.deadline {
-            Label("Deadline passed  ·  filing", systemImage: "clock.badge.xmark")
-                .font(.callout.bold()).foregroundStyle(PortPalette.warning)
-        } else {
-            Label("Awaiting reply  ·  due " + GameTimeText.day(visit.deadline), systemImage: "clock")
-                .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+    private func status(_ decision: CampaignRun.Decision, job: String?) -> some View {
+        let (text, tone): (String, Color) = switch decision.reason {
+        case .delivered: ("Delivered" + (job.map { " · " + $0 } ?? ""), PortPalette.good)
+        case .declined: ("Declined", PortPalette.brass)
+        case .missed: ("Deadline passed", PortPalette.warning)
         }
+        return Label(text + "  ·  " + GameTimeText.day(decision.at), systemImage: "checkmark.seal")
+            .font(.callout.bold()).foregroundStyle(tone)
     }
 }
 
-/// Something a person is waiting on, with its stakes, its date and the
-/// existing way to act on it: Jobs, the Inbox or the freight desk.
+/// Something a person is waiting on: the letter, each bid's route, cargo
+/// and posted pay, the date, and the existing ways to act on it. Nothing
+/// here signs, books, spends or moves the clock.
 struct LogRequestCard: View {
     @Environment(\.openWire) private var openWire
     let store: GameStore
     let ask: LogRequest
     let person: LogPerson?
+    let cast: CaptainLogPeople
+    var fresh = false
     let dock: Dock?
-    let registry: MerchantRegistry
-    let record: CaptainRecord
     let close: () -> Void
+    var meet: ((LogPerson.Key) -> Void)? = nil
 
     private var state: GameState { store.state }
     private var catalog: GameCatalog { store.catalog }
+    private var here: StationID? { state.activeJourney == nil ? state.player.currentStation : nil }
+    private var prominent: Bool { ask.kind == .personal && ask.needsAnswer }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 12) {
-                LogFace(person: person, fallback: ask.sender, side: 54)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(ask.title).font(.headline)
-                    Text(person?.signature(beside: ask.title) ?? ask.sender)
-                        .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
-                    due
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            if let letter = ask.letter {
+                Text(letter).font(.system(size: 15)).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+            due
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(ask.bids.enumerated()), id: \.element.id) { index, bid in
+                    row(bid, index: index)
                 }
-                Spacer(minLength: 0)
             }
-            if ask.offers.count > 1 {
-                Label("\(ask.offers.count) competing bids  ·  delivering one closes the other",
-                      systemImage: "arrow.triangle.branch")
+            if ask.bids.count > 1 && ask.needsAnswer {
+                Label("Deliver one bid and the other closes.", systemImage: "arrow.triangle.branch")
                     .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                    .accessibilityIdentifier("captain.request.closes")
             }
-            ForEach(ask.stakes, id: \.self) { line in
-                Text(line).font(.callout).foregroundStyle(PortPalette.ink).fixedSize(horizontal: false, vertical: true)
-            }
-            if let warning = ask.warning {
+            if let warning = ask.warning, ask.needsAnswer {
                 Text(warning).font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
             }
-            actions
+            if ask.needsAnswer { actions }
         }
-        .padding(13)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PortPalette.instrument, in: ClippedPlate())
-        .overlay { ClippedPlate().stroke(ask.needsAnswer ? PortPalette.brass.opacity(0.6) : PortPalette.seam) }
+        .background(prominent ? PortPalette.selected.opacity(0.4) : PortPalette.instrument, in: ClippedPlate())
+        .overlay {
+            ClippedPlate().stroke(ask.needsAnswer ? PortPalette.brass.opacity(prominent ? 0.85 : 0.55) : PortPalette.seam,
+                                  lineWidth: prominent ? 1.5 : 1)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("captain.request." + ask.id)
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let meet, let person {
+                Button { meet(person.key) } label: { LogFace(person: person, fallback: ask.sender, side: 54) }
+                    .buttonStyle(.console)
+                    .help("Read what \(person.name) remembers")
+                    .accessibilityLabel("Open " + person.name)
+            } else {
+                LogFace(person: person, fallback: ask.sender, side: 54)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(ask.title).font(.system(size: 18, weight: .bold))
+                    if fresh { NewTag() }
+                }
+                Text(person?.signature ?? ask.sender)
+                    .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
+            }
+            Spacer(minLength: 0)
+            if let opened = ask.opened {
+                Text(LogDate.text(opened, now: state.currentTime)).font(.caption.monospacedDigit())
+                    .foregroundStyle(PortPalette.secondaryInk)
+            }
+        }
+    }
+
     @ViewBuilder private var due: some View {
         if let signed = ask.carrying {
-            Label("Signed · \(signed.lane.name) aboard for \(catalog.portName(signed.destination))",
+            Label("Signed · \(signed.lane.name) aboard for \(catalog.portName(signed.destination)), due \(GameTimeText.day(signed.dueAt))",
                   systemImage: "shippingbox.fill")
-                .font(.caption.bold()).foregroundStyle(PortPalette.good)
-        }
-        if let deadline = ask.deadline {
+                .font(.callout.bold()).foregroundStyle(PortPalette.good)
+        } else if let deadline = ask.deadline {
             let left = deadline.elapsedSeconds - state.currentTime.elapsedSeconds
-            Text(ask.lapsed ? "Deadline passed " + GameTimeText.day(deadline) + " · filing on the next clock tick"
-                            : "Due " + GameTimeText.stamp(deadline) + "  ·  " + GameTimeText.interval(left) + " left")
-                .font(.caption.monospacedDigit().bold())
-                .foregroundStyle(ask.lapsed ? PortPalette.warning : left < 7 * 86_400 ? PortPalette.keyLight : PortPalette.secondaryInk)
+            let text = ask.lapsed ? "Deadline passed " + GameTimeText.day(deadline) + "  ·  filing on the next clock tick"
+                                  : "Deliver by " + GameTimeText.day(deadline) + "  ·  " + Self.left(left)
+            Label(text, systemImage: ask.lapsed ? "clock.badge.xmark" : "clock")
+                .font(.callout.monospacedDigit().bold())
+                .foregroundStyle(ask.lapsed ? PortPalette.warning : left < 7 * 86_400 ? PortPalette.keyLight : PortPalette.ink)
+                .accessibilityIdentifier("captain.request.due")
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        switch ask.source {
-        case .campaign(let id, _):
-            if ask.needsAnswer, let run = state.correspondence.first(where: { $0.id == id }) {
-                let local = ask.offers.filter { offer in
-                    state.player.currentStation == offer.origin &&
-                        dock?.desk.jobs(to: offer.destination).contains(where: { $0.id == offer.id }) == true
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { buttons(local, run: run) }
-                    VStack(alignment: .leading, spacing: 8) { buttons(local, run: run) }
-                }
-                Text(hint).font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        case .commission(let id):
-            if let job = registry.commission(id) {
-                CommissionRow(store: store, record: record, job: job, dock: dock, close: close)
-            }
-        }
+    private func local(_ offer: FreightOffer) -> Bool { here == offer.origin }
+
+    /// Whole days once the deadline is a few days off; hours near the end.
+    static func left(_ seconds: Int64) -> String {
+        let days = seconds / 86_400
+        return days >= 3 ? "\(days.formatted()) days left" : GameTimeText.interval(seconds) + " left"
     }
 
-    @ViewBuilder private func buttons(_ local: [FreightOffer], run: CampaignRun) -> some View {
-        if let dock {
-            ForEach(local) { offer in
+    private func row(_ bid: LogBid, index: Int) -> some View {
+        let lane = bid.offer.lane
+        let aboard = ask.carrying == bid.offer
+        let customer = cast.person(bid.sender)
+        return HStack(alignment: .center, spacing: 10) {
+            LogFace(person: customer, fallback: bid.senderName, side: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(bid.name).font(.callout.bold())
+                    if !bid.senderName.isEmpty {
+                        Text("for " + bid.senderName).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                }
+                .lineLimit(1)
+                Text(LogPay.route(lane, catalog: catalog) + "  ·  " + LogPay.cargo(lane, catalog: catalog))
+                    .font(.callout).foregroundStyle(PortPalette.ink).lineLimit(2)
+                pickup(bid.offer, aboard: aboard)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(LogPay.gross(lane)).font(.callout.monospacedDigit().bold())
+                if let bonus = LogPay.bonus(lane) {
+                    Text(bonus).font(.caption.monospacedDigit().bold()).foregroundStyle(PortPalette.good)
+                }
+            }
+            if ask.needsAnswer, let dock, local(bid.offer),
+               dock.desk.jobs(to: bid.offer.destination).contains(where: { $0.id == bid.offer.id }) {
                 Button {
                     close()
-                    dock.reviewJob(offer)
+                    dock.reviewJob(bid.offer)
                 } label: {
-                    Label("Review " + offer.lane.name, systemImage: "doc.text.magnifyingglass")
+                    Label("Review", systemImage: "doc.text.magnifyingglass")
                 }
                 .buttonStyle(StationKeyStyle(primary: true, expand: false))
                 .help("Open the terms in Jobs. Nothing is signed until you sign there.")
-                .accessibilityIdentifier("captain.review.\(offer.id)")
+                .accessibilityIdentifier("captain.review.\(bid.offer.id)")
             }
         }
-        Button {
-            close()
-            openWire.campaign(run, dock: dock)
-        } label: {
-            Label(ask.offers.count > 1 ? "Compare bids in Inbox" : "Open in Inbox", systemImage: "tray.full")
+        .padding(8)
+        .background(PortPalette.deepSteel.opacity(0.55), in: ClippedPlate(cut: 4))
+        .overlay { ClippedPlate(cut: 4).stroke(aboard ? PortPalette.good.opacity(0.7) : PortPalette.seam.opacity(0.7)) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Bid \(index + 1) of \(ask.bids.count): \(bid.name)")
+        .accessibilityIdentifier("captain.bid.\(bid.offer.id)")
+    }
+
+    @ViewBuilder private func pickup(_ offer: FreightOffer, aboard: Bool) -> some View {
+        if aboard {
+            Label("Aboard", systemImage: "shippingbox.fill").font(.caption.bold()).foregroundStyle(PortPalette.good)
+        } else if local(offer) {
+            Label("Loads here", systemImage: "mappin.and.ellipse").font(.caption.bold()).foregroundStyle(PortPalette.good)
+        } else {
+            Label("Pickup at " + catalog.portName(offer.origin), systemImage: "arrow.turn.up.right")
+                .font(.caption.bold()).foregroundStyle(PortPalette.keyLight)
         }
-        .buttonStyle(StationKeyStyle(primary: local.isEmpty, expand: false))
-        .help("Plot a pickup, check passage or decline in System Wire → Inbox")
-        .accessibilityIdentifier("captain.open.\(run.id)")
+    }
+
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if ask.offers.contains(where: { !local($0) }) {
+                Label("Pickup flight costs extra. Look for a paying load on the way.", systemImage: "lightbulb")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("captain.request.tip")
+            }
+            if case .campaign(let id, _) = ask.source, let run = state.correspondence.first(where: { $0.id == id }) {
+                HStack(spacing: 10) {
+                    Button {
+                        close()
+                        openWire.campaign(run, dock: dock)
+                    } label: {
+                        Label(ask.offers.count > 1 ? "Compare bids in Inbox" : "Open in Inbox", systemImage: "tray.full")
+                    }
+                    .buttonStyle(StationKeyStyle(primary: !ask.offers.contains(where: local), expand: false))
+                    .help("System Wire → Inbox estimates both flights’ net and can plot a course to the pickup. Nothing is signed or booked.")
+                    .accessibilityIdentifier("captain.open.\(run.id)")
+                    Text(hint).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     private var hint: String {
-        let origins = Set(ask.offers.map(\.origin))
-        let load = origins.count == 1 ? origins.first.map { catalog.portName($0) } ?? "" : "the listed ports"
+        let remote = ask.offers.contains { !local($0) }
+        let inbox = remote ? "The Inbox estimates both flights and can plot the pickup." : "Decline from the Inbox."
         if let flight = state.activeJourney {
-            return "In flight to \(catalog.portName(flight.destination)). Review the terms when you dock."
+            return "In flight to \(catalog.portName(flight.destination)). " + inbox
         }
-        if state.passage != nil { return "Aboard a Starliner. Loads at \(load) once you’re back with a ship." }
-        if state.beltFlight != nil { return "On a belt shift. Loads at \(load) once you’re back at a berth." }
-        guard let port = state.player.currentStation else { return "Loads at \(load)." }
-        if dock == nil { return "On foot at \(catalog.portName(port)). Loads at \(load). Board a ship to sign." }
-        if origins.contains(port) { return "Loads here. Decline from the Inbox at a free berth." }
-        return "Loads at \(load). The Inbox can plot the pickup."
+        if state.passage != nil { return "Aboard a Starliner. " + inbox }
+        if state.beltFlight != nil { return "On a belt shift. " + inbox }
+        if state.player.currentStation != nil, state.player.boardedShip == nil { return "On foot. Board a ship to sign. " + inbox }
+        return inbox
     }
 }
 
-/// Private commissions as the log has always listed them, with review
-/// links to Jobs when an offer is on this desk.
-struct PrivateCommissions: View {
+/// One private commission, compact: who offers it, each lane's route,
+/// cargo and posted pay, and how many loads remain.
+struct LogCommissionLine: View {
     let store: GameStore
+    let ask: LogRequest
+    let person: LogPerson?
     let record: CaptainRecord
     let registry: MerchantRegistry
     let dock: Dock?
     let close: () -> Void
 
     var body: some View {
-        let open = registry.commissions.filter { $0.available(to: record) }
-        VStack(alignment: .leading, spacing: 11) {
-            InstrumentLabel("Private commissions", tone: PortPalette.keyLight)
-            if open.isEmpty {
-                Text("No private commissions are open. Customers who remember your work will offer more.")
-                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+        if case .commission(let id) = ask.source, let job = registry.commission(id) {
+            let catalog = store.catalog
+            HStack(alignment: .top, spacing: 11) {
+                LogFace(person: person, fallback: ask.sender, side: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(ask.title).font(.callout.bold())
+                        Text(person?.name ?? ask.sender).font(.callout).foregroundStyle(PortPalette.instrumentBlue)
+                        Spacer(minLength: 4)
+                        if job.limit > 1 {
+                            Text("\(max(0, job.limit - record.completed(job.id))) of \(job.limit) loads left")
+                                .font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
+                        }
+                    }
+                    .lineLimit(1)
+                    ForEach(job.lanes, id: \.id) { lane in
+                        HStack(spacing: 8) {
+                            Text(LogPay.route(lane, catalog: catalog) + "  ·  " + LogPay.cargo(lane, catalog: catalog))
+                                .font(.callout).lineLimit(1).minimumScaleFactor(0.85)
+                            Spacer(minLength: 4)
+                            Text(LogPay.gross(lane)).font(.callout.monospacedDigit().bold())
+                            if let bonus = LogPay.bonus(lane) {
+                                Text(bonus).font(.caption.monospacedDigit().bold()).foregroundStyle(PortPalette.good)
+                            }
+                        }
+                    }
+                    CommissionRow(store: store, record: record, job: job, dock: dock, close: close)
+                }
             }
-            ForEach(open) { job in
-                Text(job.sender).font(.callout.bold())
-                CommissionRow(store: store, record: record, job: job, dock: dock, close: close)
-            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PortPalette.instrument, in: ClippedPlate())
+            .overlay { ClippedPlate().stroke(PortPalette.seam) }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("captain.commission." + id.rawValue)
         }
-        .accessibilityIdentifier("captain.commissions")
     }
 }
 
+/// The live part of a commission: the signed load, review links to Jobs
+/// when an offer is on this desk, or where to look for one.
 struct CommissionRow: View {
     let store: GameStore
     let record: CaptainRecord
@@ -1072,7 +1288,7 @@ struct CommissionRow: View {
         let catalog = store.catalog
         let jobs = state.board.offers.contains { $0.commission != nil }
             ? dock?.desk.jobs.filter { $0.offer.commission == job.id } ?? [] : []
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if let signed = state.activeJourney?.manifest.contract, signed.commission == job.id {
                 Label("\(signed.lane.name) · En route to \(catalog.portName(signed.destination))",
                       systemImage: "shippingbox.fill")
@@ -1085,17 +1301,12 @@ struct CommissionRow: View {
                             dock.reviewJob(candidate.offer)
                         } label: {
                             HStack(spacing: 8) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(candidate.offer.lane.name).font(.callout.bold())
-                                    Text("\(candidate.offer.quantity) × \(catalog.good(candidate.offer.commodity)) to \(catalog.portName(candidate.offer.destination))")
-                                        .font(.callout).foregroundStyle(PortPalette.ink)
-                                    Text("Sign by \(GameTimeText.stamp(candidate.offer.acceptUntil))")
-                                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                                }
+                                Text("Review " + candidate.offer.lane.name).font(.callout.bold())
                                 Spacer(minLength: 6)
-                                Text(candidate.offer.lane.payment.credits).font(.callout.monospacedDigit().bold())
+                                Text("Sign by \(GameTimeText.stamp(candidate.offer.acceptUntil))")
+                                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                                 Image(systemName: "chevron.right")
-                            }.padding(7)
+                            }.padding(5)
                         }
                         .buttonStyle(StationKeyStyle())
                         .help("Open the terms in Jobs. Nothing is signed until you sign there.")
@@ -1103,18 +1314,17 @@ struct CommissionRow: View {
                     }
                 }
                 Text(instructions(offered: !jobs.isEmpty))
-                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private func instructions(offered: Bool) -> String {
-        let remaining = job.limit > 1 ? "\(job.limit - record.completed(job.id)) of \(job.limit) loads left. " : ""
-        if offered { return remaining + "Select a load to review its terms." }
+        if offered { return "On this desk now. Select a load to review its terms." }
         let catalog = store.catalog
         let ports = Set(job.lanes.map(\.origin))
         let whereTo = ports.count == 1 ? "Jobs at \(catalog.portName(job.lanes[0].origin))" : "the local Jobs board"
-        return "\(remaining)\(job.sender) · Check \(whereTo) with a ship. Offers depend on stock and a reachable deadline."
+        return "Check \(whereTo) with a ship. Offers depend on stock and a reachable deadline."
     }
 }

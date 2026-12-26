@@ -22,6 +22,7 @@ private final class LogLedger: GameSaveRepository, @unchecked Sendable {
 @MainActor
 private final class LogProbe {
     var closed = 0
+    var opened: [String] = []
     var built: [ObjectIdentifier] = []
     func build(_ store: GameStore) -> Bool { built.append(ObjectIdentifier(store)); return true }
 }
@@ -59,21 +60,84 @@ struct CaptainLogTests {
                          registry: try #require(store.catalog.registry))
     }
 
-    /// The Family Business with its sister renamed to the off-watch friend.
-    private func impostor(namespace: String = "guest.watch") throws -> Data {
+    /// An Under My Own Name career after its sixth paid trip: the signed
+    /// first dispatch, then spot trades between Ceres and Mars. The family
+    /// arc of the game's own correspondence is open and unread.
+    private func lives(guest: Data? = nil) throws -> GameStore {
+        let base = GameStore(scenario: GameContent.newCareer, repository: nil, clock: LogClock(),
+                             gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        let registry = try #require(base.catalog.registry)
+        var license = registry.draft()
+        license.origin = .ownName
+        try #require(base.send(.signLicense(license)).wasAccepted)
+        let scenario = GameScenario(catalog: base.catalog, initialState: base.state)
+        let store = GameStore(scenario: scenario, repository: LogLedger(), clock: LogClock(),
+                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        try #require(store.canSave)
+        if let guest { try store.installContent(guest) }
+        let ship = try #require(store.state.player.activeShip)
+        let lane = try #require(store.catalog.starts[.ownName]?.dispatch)
+        let opening = try #require(store.state.board.offers.first { $0.lane.id == lane })
+        let here = try #require(store.state.player.currentStation)
+        let aboard = store.state.player.boardedShip?.cargo[opening.commodity] ?? 0
+        if aboard < opening.quantity {
+            try #require(store.send(.buy(commodity: opening.commodity, quantity: opening.quantity - aboard,
+                                         station: here, ship: ship)).wasAccepted)
+        }
+        try refuel(store, ship: ship)
+        try #require(store.send(.signAndDepart(offer: opening.id, burnProfile: .economy, ship: ship)).wasAccepted)
+        try arrive(store)
+        let ceres = registry.ceres, mars = StationID(rawValue: "station.mars-arcadia-exchange")
+        for _ in 1..<CaptainLives.paidTripsBeforeMail {
+            let from = try #require(store.state.player.currentStation)
+            let to = from == ceres ? mars : ceres
+            let item = CommodityID(rawValue: from == ceres ? "commodity.ore" : "commodity.machinery")
+            try refuel(store, ship: ship)
+            try #require(store.send(.buy(commodity: item, quantity: 3, station: from, ship: ship)).wasAccepted)
+            for _ in 0..<240 where store.state.activeJourney == nil {
+                if !store.send(.depart(destination: to, burnProfile: .economy, ship: ship)).wasAccepted {
+                    let tomorrow = GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 86_400)
+                    try #require(store.send(.advanceTime(to: tomorrow)).wasAccepted)
+                }
+            }
+            try arrive(store)
+            try #require(store.send(.sell(commodity: item, quantity: 3, station: to, ship: ship)).wasAccepted)
+        }
+        try #require(store.state.personalRun("family")?.active != nil, "The family letter is open")
+        return store
+    }
+
+    private func arrive(_ store: GameStore) throws {
+        let arrival = try #require(store.state.activeJourney?.arrivesAt)
+        try #require(store.send(.advanceTime(to: arrival)).wasAccepted)
+    }
+
+    private func refuel(_ store: GameStore, ship: ShipID) throws {
+        guard let vessel = store.state.player.boardedShip, let here = store.state.player.currentStation,
+              vessel.fuelCapacity > vessel.fuel else { return }
+        try #require(store.send(.refuel(units: vessel.fuelCapacity - vessel.fuel, station: here, ship: ship)).wasAccepted)
+    }
+
+    /// The Family Business with its sister renamed to someone in the cast.
+    private func impostor(namespace: String = "guest.watch", as contact: String = "tamsin") throws -> Data {
         var pack = try #require(JSONSerialization.jsonObject(with: GameContent.familyBusiness()) as? Object)
         pack["namespace"] = namespace
         var text = String(decoding: try JSONSerialization.data(withJSONObject: pack), as: UTF8.self)
-        text = text.replacingOccurrences(of: "\"lea\"", with: "\"tamsin\"")
-            .replacingOccurrences(of: "\"Lea\"", with: "\"Tamsin\"")
+        text = text.replacingOccurrences(of: "\"lea\"", with: "\"\(contact)\"")
+            .replacingOccurrences(of: "\"Lea\"", with: "\"\(contact.capitalized)\"")
         return Data(text.utf8)
+    }
+
+    private func reference(_ namespace: String, _ revision: Int, _ story: String) throws -> StoryReference {
+        try JSONDecoder().decode(StoryReference.self, from: Data(
+            #"{"namespace":"\#(namespace)","revision":\#(revision),"story":"\#(story)"}"#.utf8))
     }
 
     @Test
     func aGuestPackNamedLikeTheCastKeepsItsOwnCardAndNoPortrait() throws {
         let store = try delivered()
         try store.installContent(impostor())
-        #expect(throws: ContentError.self) { try store.installContent(impostor(namespace: LogCast.trustedNamespace)) }
+        #expect(throws: ContentError.self) { try store.installContent(impostor(namespace: CaptainLives.namespace)) }
         let run = try #require(store.state.correspondence.first)
         let visit = try #require(run.active)
         let arc = try #require(store.catalog.campaign(run.source))
@@ -82,32 +146,100 @@ struct CaptainLogTests {
 
         let people = try cast(store)
         let guest = try #require(people.people.first { $0.name == "Tamsin" })
-        #expect(guest.key == .guest(namespace: "guest.watch", contact: "tamsin"))
-        #expect(guest.portrait == nil && guest.circle == .guest && guest.pack == "The Family Business")
+        #expect(guest.key == .guest(namespace: "guest.watch", story: run.source.story, contact: "tamsin"))
+        #expect(guest.portrait == nil && guest.circle == .guests && guest.pack == "The Family Business")
         #expect(guest.signature.contains("The Family Business"))
         #expect(people.person(.builtIn("tamsin")) == nil, "A Dockworker has not met the built-in Tamsin")
         let face = LogCast.person("tamsin", in: arc, source: run.source, catalog: store.catalog)
         #expect(face.key == guest.key && face.portrait == nil)
 
         let ask = try #require(people.waiting.first { $0.source == .campaign(run: run.id, step: visit.id) })
-        #expect(ask.person == guest.key && ask.deadline == visit.deadline && !ask.lapsed)
-        #expect(ask.offers == visit.offers && ask.stakes.count == visit.offers.count)
+        #expect(ask.person == guest.key && ask.deadline == visit.deadline && !ask.lapsed && ask.kind == .story)
+        #expect(ask.offers == visit.offers && ask.letter == step.message)
+        #expect(ask.bids.map(\.name) == step.jobs.map(\.name))
         #expect(guest.waiting == 1 && people.people.first?.key == guest.key, "Someone waiting sorts first")
         let sealed = step.jobs.map(\.delivered.message) + [step.declined.message, step.missed.message]
         #expect(!people.people.flatMap(\.memories).contains { sealed.contains($0.detail) },
                 "Outcomes stay sealed until the captain answers")
-        #expect(guest.memories.map(\.kind) == [.letter] && guest.memories.first?.at == visit.openedAt)
 
         try #require(store.send(.declineCampaign(run.id, step: visit.id)).wasAccepted)
         let after = try cast(store)
         let card = try #require(after.person(guest.key))
+        #expect(card.memories.map(\.kind) == [.declined, .letter], "The letter joins the history once answered")
         let answer = try #require(card.memories.first)
-        #expect(answer.kind == .declined && answer.at == store.state.currentTime && answer.detail == step.declined.message)
+        #expect(answer.at == store.state.currentTime && answer.detail == step.declined.message)
         #expect(card.waiting == 0 && !after.waiting.contains { $0.person == guest.key })
     }
 
-    /// A bid already signed and aboard is under way, not waiting on an
-    /// answer, and a guest stays marked as a story pack beside its title.
+    /// The real built-in arc speaks as Kit and Dad with their own art and
+    /// official title. A guest that reuses `kit`, in one story or two, is
+    /// someone else, and never shares the personal NEW tag.
+    @Test
+    func theFamilyArcSpeaksAsKitAndAGuestKitStaysAStranger() throws {
+        let store = try lives(guest: impostor(namespace: "guest.kin", as: "kit"))
+        let catalog = store.catalog
+        let family = try #require(store.state.personalRun("family"))
+        let visit = try #require(family.active)
+        let arc = try #require(catalog.lives?.campaign(id: "family"))
+        #expect(LogCast.trusted(family.source, in: catalog) && LogCast.lives(family.source, in: catalog) == arc)
+        let forged = try reference(CaptainLives.namespace, CaptainLives.revision + 1, "family")
+        #expect(!LogCast.trusted(forged, in: catalog), "Only the shipped edition is trusted")
+
+        let people = try cast(store)
+        let kit = try #require(people.person(.builtIn("kit")))
+        #expect(kit.name == "Kit" && kit.pack == nil && kit.portrait == "character.contact.kit")
+        #expect(kit.circle.title == arc.title, "Native arcs group under their official title")
+        #expect(kit.memories.contains { $0.id == "moment.licensed" }, "Kit wrote the family's first letter")
+        #expect(people.person(.builtIn("dad"))?.portrait == "character.contact.dad")
+        #expect(ContactArt.available(kit.portrait) != nil)
+
+        let ask = try #require(people.waiting.first { $0.source == .campaign(run: family.id, step: visit.id) })
+        let step = try #require(arc.step(visit.id))
+        #expect(ask.kind == .personal && ask.person == kit.key && ask.title == arc.title)
+        #expect(ask.bids.map(\.sender) == step.jobs.map { LogPerson.Key.builtIn($0.sender) })
+        #expect(people.waiting.first?.id == ask.id, "The personal letter leads")
+        #expect(!people.waiting.contains { $0.kind == .commission || $0.kind == .builder })
+
+        if let guestRun = store.state.correspondence.first(where: { !$0.source.isPersonal }),
+           let guestArc = catalog.campaign(guestRun.source) {
+            let stranger = LogCast.person("kit", in: guestArc, source: guestRun.source, catalog: catalog)
+            #expect(stranger.key != kit.key && stranger.portrait == nil && stranger.pack != nil)
+            #expect(people.person(stranger.key)?.portrait == nil)
+            let mail = store.state.unreadPersonalMail
+            #expect(mail.isNew(visit, in: family))
+            #expect(guestRun.visits.allSatisfy { !mail.isNew($0, in: guestRun) })
+            let other = LogCast.person("kit", in: guestArc, source: try reference(guestRun.source.namespace,
+                                                                                    guestRun.source.revision, "other"),
+                                       catalog: catalog)
+            #expect(other.key != stranger.key, "Two stories in one pack keep two people")
+        } else {
+            Issue.record("The guest pack should have opened its letter")
+        }
+    }
+
+    /// Opening the log tags the personal letter NEW, then marks it read.
+    /// Mail that lands on another desk waits for Mail.
+    @Test
+    func personalMailIsTaggedThenReadWhileMailShows() throws {
+        try assistive { try checkMailIsTagged() }
+    }
+
+    private func checkMailIsTagged() throws {
+        let store = try lives()
+        let registry = try #require(store.catalog.registry)
+        #expect(store.state.captain?.hasMail == true && !store.state.unreadPersonalMail.isEmpty)
+        let elsewhere = try host(store, registry: registry, desk: .standing)
+        #expect(store.state.captain?.hasMail == true, "Another desk leaves mail unread")
+        close(elsewhere)
+        let window = try host(store, registry: registry, desk: .mail)
+        #expect(store.state.captain?.hasMail == false && store.state.unreadPersonalMail.isEmpty)
+        let family = try #require(store.state.personalRun("family"))
+        let card = element("captain.request.\(family.id)/\(try #require(family.active).id)", in: window.contentView!)
+        #expect(card != nil)
+        close(window)
+    }
+
+    /// A signed dispatch is under way, not waiting on an answer.
     @Test
     func aSignedDispatchIsUnderWayRatherThanWaiting() throws {
         let store = try delivered()
@@ -121,9 +253,7 @@ struct CaptainLogTests {
         let open = try #require(before.waiting.first { $0.source == .campaign(run: run.id, step: visit.id) })
         #expect(open.needsAnswer && open.carrying == nil)
         let guest = try #require(before.person(open.person))
-        #expect(guest.waiting == 1)
-        #expect(guest.signature(beside: run.id) != guest.name)
-        #expect(guest.signature(beside: "The Family Business").hasSuffix("Story pack"), "A guest stays marked")
+        #expect(guest.waiting == 1 && guest.signature.contains("Story pack"), "A guest stays marked")
 
         let held = store.state.player.ownedShips[ship]?.freeCargo[offer.commodity] ?? 0
         if held < offer.quantity {
@@ -138,31 +268,47 @@ struct CaptainLogTests {
         #expect(Set(after.people.map(\.id)).count == after.people.count)
     }
 
-    @Test(arguments: [(CaptainOrigin.ownName, "dad"), (.offWatch, "tamsin"), (.beltRat, "imani"), (.corporate, "meridian")])
+    @Test(arguments: [(CaptainOrigin.ownName, "kit"), (.offWatch, "tamsin"), (.beltRat, "imani")])
     func theFirstLetterComesFromSomeoneTheOriginKnows(_ origin: CaptainOrigin, _ id: String) throws {
         let store = try signed(origin)
         let people = try cast(store)
         let card = try #require(people.person(.builtIn(id)))
         #expect(card.memories.contains { $0.id == "moment.licensed" && $0.at == store.state.captain?.issued })
-        #expect(card.pack == nil)
-        #expect(people.people.allSatisfy { $0.circle != .guest })
+        #expect(card.pack == nil && card.portrait == ContactID(rawValue: id).correspondent?.portrait.rawValue)
+        #expect(people.people.allSatisfy { !$0.isGuest })
     }
 
     @Test
-    func builtInPortraitsFollowTheContactIDs() throws {
-        let catalog = GameContent.newCareer.catalog
+    func portraitsAndAuthorsComeFromTheShippedCastAndBuilders() throws {
+        let store = try signed(.ownName)
+        let catalog = store.catalog
         let registry = try #require(catalog.registry)
-        #expect(LogCast.portrait(builtIn: "imani", catalog: catalog, registry: registry) == "character.ceres.trade-authority")
-        for id in LogCast.family + LogCast.watch + ["ren", "luz"] + LogCast.builders {
-            #expect(LogCast.portrait(builtIn: id, catalog: catalog, registry: registry) == "character.contact." + id)
+        let record = try #require(store.state.captain)
+        func author(_ moment: CaptainMoment) -> LogPerson? {
+            LogCast.author(of: moment, record: record, registry: registry, catalog: catalog)
         }
-        #expect(LogCast.portrait(builtIn: "lea", catalog: catalog, registry: registry) == nil)
+        #expect(author(.firstInvoice)?.key == .builtIn("kit"), "The family invoice is from Kit")
+        #expect(author(.helpedFamily)?.key == .builtIn("kit"))
+        #expect(author(.vale)?.portrait == "character.ceres.trade-authority")
+        for yard in registry.builders {
+            for rung in yard.rungs {
+                let who = try #require(author(rung.moment), "\(rung.moment.rawValue)")
+                #expect(who.key == .builtIn("builder." + yard.contact.key) && who.name == yard.contact.name)
+                #expect(who.portrait == "character.contact." + yard.contact.key && who.isBuilder)
+                #expect(LogCast.builder(of: rung.commission, registry: registry)?.id == yard.id)
+            }
+        }
+        #expect(author(BuilderPrivilege.mailRate.moment)?.name == "Nia Sato")
         let rook = try #require(registry.milestone(.rook)?.authorityAt)
-        #expect(LogCast.portrait(builtIn: "rook", catalog: catalog, registry: registry) ==
-                catalog.stations[rook]?.visualIdentity.authorityPortraitAssetName)
-        #expect(LogCast.circle(builtIn: "kite") == .builder && LogCast.circle(builtIn: "rue") == .family &&
-                LogCast.circle(builtIn: "del") == .watch && LogCast.circle(builtIn: "luz") == .belt)
-        #expect(ContactArt.available("character.ceres.trade-authority") != nil)
+        #expect(author(.rook)?.portrait == catalog.stations[rook]?.visualIdentity.authorityPortraitAssetName)
+        let jobs = Dictionary(uniqueKeysWithValues: registry.commissions.map { ($0.id, $0) })
+        func offers(_ id: CaptainCommission) throws -> LogPerson? {
+            LogCast.author(of: try #require(jobs[id]), record: record, registry: registry, catalog: catalog)
+        }
+        #expect(try offers(.family)?.key == .builtIn("kit"), "Family overflow is Kit’s work, not Dad’s")
+        #expect(try offers(.vale)?.key == .builtIn("imani"))
+        #expect(try offers("north-cut.frame")?.key == .builtIn("imani"), "North Cut is Imani’s project")
+        #expect(try offers(.kiteYardPost)?.key == .builtIn("builder.kite"))
         #expect(ContactArt.available("character.contact.not-shipped") == nil, "Missing art draws a seal")
     }
 
@@ -188,6 +334,40 @@ struct CaptainLogTests {
         let far = try #require(ports.last)
         #expect(far.id == titan && !far.home && far.firstVisit == record.visits[titan] && far.deliveries == 0)
         #expect(ports.filter { $0.firstVisit != nil }.count == record.visits.count)
+    }
+
+    /// Header, tabs and actions stay reachable inside the panel, and the
+    /// Inbox opens from a request card without touching the career.
+    @Test
+    func theLogKeepsItsKeysReachableAndOnlyHandsOff() throws {
+        try assistive { try checkKeysReachable() }
+    }
+
+    private func checkKeysReachable() throws {
+        let store = try lives()
+        let registry = try #require(store.catalog.registry)
+        let family = try #require(store.state.personalRun("family"))
+        let visit = try #require(family.active)
+        let probe = LogProbe()
+        let window = try host(store, registry: registry, desk: .mail, size: CGSize(width: 1_140, height: 780),
+                              opener: WireOpener { request in probe.opened.append(request.campaignID ?? "?") }) {
+            probe.closed += 1
+        }
+        let root = try #require(window.contentView)
+        try snapshot(root, "log-lives-1140x780")
+        let before = store.state
+        for id in ["captain.panel", "captain.close", "captain.title", "captain.request.\(family.id)/\(visit.id)",
+                   "captain.open.\(family.id)", "captain.request.closes", "captain.request.tip"]
+            + CaptainLogDesk.allCases.map({ "captain.tab." + $0.rawValue })
+            + visit.offers.map({ "captain.bid." + $0.id }) {
+            #expect(element(id, in: root) != nil, "\(id) is reachable")
+        }
+        let compare = try #require(element("captain.open.\(family.id)", in: root))
+        perform(compare, "accessibilityPerformPress")
+        settle(root)
+        #expect(probe.closed == 1 && probe.opened == [family.id], "Compare bids hands off to the Inbox")
+        #expect(store.state == before, "Opening the Inbox signs, books and spends nothing")
+        close(window)
     }
 
     /// Every destination draws at a small window, a laptop and a large
@@ -233,6 +413,70 @@ struct CaptainLogTests {
         }
     }
 
+    private func host(_ store: GameStore, registry: MerchantRegistry, desk: CaptainLogDesk,
+                      size: CGSize = CGSize(width: 1_140, height: 780), opener: WireOpener = WireOpener { _ in },
+                      close: @escaping () -> Void = {}) throws -> NSWindow {
+        let record = try #require(store.state.captain)
+        let log = CaptainLog(store: store, record: record, registry: registry, dock: nil, desk: desk, close: close)
+            .environment(\.openWire, opener)
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, .dark)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentView = NSHostingView(rootView: log)
+        settle(window.contentView!)
+        return window
+    }
+
+    /// Turn on the accessibility tree as an assistive client does, for the
+    /// length of `body`.
+    private func assistive<T>(_ body: () throws -> T) rethrows -> T {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        return try body()
+    }
+
+    private func close(_ window: NSWindow) {
+        window.contentView = nil
+        window.close()
+    }
+
+    private func read(_ element: NSObject, _ getter: String) -> Any? {
+        element.responds(to: NSSelectorFromString(getter)) ? element.value(forKey: getter) : nil
+    }
+
+    private func find(_ id: String, in node: Any) -> NSObject? {
+        guard let object = node as? NSObject else { return nil }
+        if read(object, "accessibilityIdentifier") as? String == id { return object }
+        for child in (read(object, "accessibilityChildren") as? [Any]) ?? [] {
+            if let found = find(id, in: child) { return found }
+        }
+        return nil
+    }
+
+    /// Waits for SwiftUI to build the element on first use.
+    private func element(_ id: String, in host: NSView) -> NSObject? {
+        for _ in 0..<20 {
+            if let found = find(id, in: host) { return found }
+            host.display()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        return nil
+    }
+
+    private func perform(_ element: NSObject, _ action: String) {
+        let selector = NSSelectorFromString(action)
+        guard element.responds(to: selector) else { Issue.record("\(action) unsupported"); return }
+        typealias Action = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+        _ = unsafeBitCast(element.method(for: selector), to: Action.self)(element, selector)
+    }
+
     /// Set CAPTAIN_LOG_SNAPSHOTS (TEST_RUNNER_ from xcodebuild) to a folder name under the temporary directory.
     private func snapshot(_ host: NSView, _ name: String) throws {
         guard let folder = ProcessInfo.processInfo.environment["CAPTAIN_LOG_SNAPSHOTS"],
@@ -246,6 +490,7 @@ struct CaptainLogTests {
     private func settle(_ host: NSView) {
         for _ in 0..<6 {
             host.layoutSubtreeIfNeeded()
+            host.display()
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
     }
