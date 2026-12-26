@@ -4,8 +4,9 @@
 //
 // It hosts the real ContentView in an NSHostingView inside an off-screen window,
 // against a disposable career in a temporary CaptainFiles folder and defaults suite:
-// seed 31, ownName Pipit licensed at Ceres (or a harness-exported fixture), a fixed
-// wall clock and no running game clock. Actions are read from a plaintext script
+// seed 31, ownName Pipit licensed at Ceres (or a harness-exported fixture; or, with a
+// first action `start origin ownName|offWatch|beltRat`, the same fixed license with that
+// origin), a fixed wall clock and no running game clock. Actions are read from a plaintext script
 // (see README.md) and drive the UI with in-process accessibility presses and
 // synthesized AppKit events. No OS automation permission is required.
 //
@@ -41,10 +42,20 @@ private enum Fixture {
     static let maxSave = 256 * 1_024
     static let maxDrafts = 64 * 1_024
     static let seed: UInt64 = 31
-    /// The only captain the harness signs, exports or imports.
-    static func license() -> CaptainLicense? {
-        guard var license = GameContent.newCareer.catalog.registry?.draft() else { return nil }
-        license.origin = .ownName
+    /// The only captain the harness exports or imports, and the one it signs by default.
+    static func license() -> CaptainLicense? { license(origin: .ownName) }
+    /// The origins `start origin NAME` may sign (the three Beta 26 lives). The earlier careers
+    /// (courier, dockworker, corporate) are not offered.
+    static let startOrigins: [CaptainOrigin] = [.ownName, .offWatch, .beltRat]
+    /// The fixed test license for one of `startOrigins`: the registry's default draft (Mika Reyes,
+    /// KESTREL, portrait f1, home Ceres) with that origin. Off Watch must begin on Earth (the
+    /// license office refuses any other homeworld), so it takes the registry's Earth, as the
+    /// game's EconomyReport surveys do. `license(origin: .ownName)` is exactly `license()`.
+    static func license(origin: CaptainOrigin) -> CaptainLicense? {
+        guard startOrigins.contains(origin), let registry = GameContent.newCareer.catalog.registry else { return nil }
+        var license = registry.draft()
+        license.origin = origin
+        if origin == .offWatch { license.home = registry.earth }
         return license
     }
     static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
@@ -127,6 +138,10 @@ private final class PlaytestSession {
     private var library: CaptainLibrary?
     /// The licenses the library mode seeds; nothing else may appear in its folder.
     private var libraryLicenses: [CaptainLicense] = []
+    /// Set only by `start origin NAME` (first action): the origin this run signed.
+    private var startOrigin: CaptainOrigin?
+    /// The game time at signing; `startline` refuses once the career has moved on.
+    private var signedAt: GameTime?
     /// The window the driver acts on and snapshots (`window N` switches it).
     private var window: PlaytestWindow!
     private var host: NSHostingView<AnyView>!
@@ -278,7 +293,9 @@ private final class PlaytestSession {
         guard saves == [slot.filename] else { throw PlaytestError("expected one save, found \(saves.count)") }
     }
 
-    private func start(_ env: [String: String], libraryMode: Bool) throws {
+    /// `origin` is set only by a first action `start origin NAME`; without it the run signs the
+    /// default ownName license exactly as before.
+    private func start(_ env: [String: String], libraryMode: Bool, origin: CaptainOrigin? = nil) throws {
         guard let defaults else { throw PlaytestError("could not open the run's defaults suite") }
         if libraryMode {
             guard env["ORBIT_PLAYTEST_FIXTURE"] == nil else {
@@ -286,10 +303,17 @@ private final class PlaytestSession {
             }
             try startLibrary(defaults: defaults)
         } else if let fixture = env["ORBIT_PLAYTEST_FIXTURE"] {
+            // A fixture carries its own (ownName) captain; signing another would be a second career.
+            guard origin == nil else {
+                throw PlaytestError("`start origin` signs its own captain and cannot start from --fixture")
+            }
             try importFixture(fixture, env: env, defaults: defaults)
         } else {
             let fresh = makeStore(rate: 0)
-            guard let license = Fixture.license() else { fresh.retire(); throw PlaytestError("no captain registry") }
+            guard let license = Fixture.license(origin: origin ?? .ownName) else {
+                fresh.retire()
+                throw PlaytestError("no captain registry")
+            }
             guard fresh.send(.signLicense(license)).wasAccepted, !fresh.needsLicense, fresh.canSave else {
                 fresh.retire()
                 throw PlaytestError("the license was refused or not saved")
@@ -299,7 +323,18 @@ private final class PlaytestSession {
             guard try files.selected() == slot, try files.load(slot)?.state == fresh.state else {
                 throw PlaytestError("signing did not save the run's captain")
             }
-            note("signed a new ownName captain · seed 31 · \(conditionsLabel)")
+            if let origin {
+                // The game normalises the draft when it signs; the fixed license must come back as is.
+                guard fresh.state.captain?.license == license, fresh.state.worldSeed == Fixture.seed else {
+                    throw PlaytestError("the signed captain is not the fixed \(origin.rawValue) test license")
+                }
+                startOrigin = origin
+                let hull = fresh.state.player.boardedShip?.hull.rawValue ?? "-"
+                note("signed a new \(origin.rawValue) captain (`start origin`) · \(license.name) (\(license.callsign)), home \(license.home.rawValue) · \(hull) · seed 31 · \(conditionsLabel)")
+            } else {
+                note("signed a new ownName captain · seed 31 · \(conditionsLabel)")
+            }
+            signedAt = fresh.state.currentTime
         }
         if !features.isEmpty { note("harness features: " + features.joined(separator: " ")) }
         note(stateSummary())
@@ -522,6 +557,12 @@ private final class PlaytestSession {
         guard let license = Fixture.license(), let captain = store.state.captain else {
             throw PlaytestError("no captain to export")
         }
+        // Fixtures stay ownName only (Mika Reyes, KESTREL, Ceres): `--fixture` imports exactly that
+        // license. Careers from `start origin offWatch` or `beltRat` can `reload`, `reopen` and
+        // `wake`, but not be exported.
+        if captain.license.origin != .ownName {
+            throw PlaytestError("fixture export is ownName only; this captain is \(captain.license.origin.rawValue) (reload, reopen and wake work)")
+        }
         guard captain.license == license, store.state.worldSeed == Fixture.seed else {
             throw PlaytestError("only the harness's synthetic captain can be exported")
         }
@@ -598,19 +639,109 @@ private final class PlaytestSession {
         note("started from fixture (schema \(saved.schemaVersion), \(fields["source"].map { "source " + $0 } ?? "source unknown")) · \(draftNote) · \(conditionsLabel)")
     }
 
+    // MARK: A standing line at the first berth
+
+    /// The flights `startline N` may schedule.
+    private static let startLineFlights = 1...36
+
+    /// `startline N`, only as the second action, right after `start origin NAME`: what a new captain
+    /// does at the first berth to get a career moving, without dozens of UI steps. It sends only the
+    /// game's public commands, through `GameStore.send` as the Market and the Orders desk do; it
+    /// never writes state, the save or the clock, and grants no permission. Afterwards drive the
+    /// real UI as usual (`snap`, `press`, `advance`, `reopen`, `wake`, `dashboard`, …).
+    ///   1. Sell the starter stock at this berth, one `.sell` per good, as the Market's Sell key
+    ///      does (a standing line leaves with an empty hold).
+    ///   2. Draft the Orders desk's fresh defaults for the new balance (the desk's `freshTerms`,
+    ///      mirrored here so older `--repo` trees still compile): open routing from this berth,
+    ///      spend up to 75% of cash per flight (500–999,999), keep 20% (at most 5,000) and 2 fuel,
+    ///      minimum net 50, 30-day wait, balanced priority, and every permission off (no pairing,
+    ///      look-ahead, empty hops or savings stop). Then set only what the desk lets a captain set
+    ///      by hand: mixed public work (ordinary jobs, public parties, market cargo; never a
+    ///      commission, story event or sponsored run), Flight pace, N flights, service on.
+    ///   3. Approve them as the desk's start key does: one `.schedule(.standing(terms))` for the
+    ///      boarded ship. The engine validates the terms and dispatches the first flight from
+    ///      today's board (it does not re-run the desk's forecast).
+    private func startLine(_ argument: String) async -> Bool {
+        guard library == nil, let startOrigin, step == 2 else {
+            return fail("startline must be the second action, right after `start origin ownName|offWatch|beltRat` (put size, viewport and the rest after it)")
+        }
+        guard let flights = Int(argument), Self.startLineFlights.contains(flights) else {
+            return fail("startline needs whole FLIGHTS, \(Self.startLineFlights.lowerBound)-\(Self.startLineFlights.upperBound)")
+        }
+        // Only the career this run just signed, untouched since: same license, seed, game time, no
+        // flight, passage or orders yet. Anything else is refused before a command is sent.
+        let state = store.state
+        guard let signedAt, state.currentTime == signedAt,
+              state.captain?.license == Fixture.license(origin: startOrigin), state.worldSeed == Fixture.seed,
+              state.activeJourney == nil, state.passage == nil,
+              state.orders.active == nil, state.orders.standing == nil,
+              let port = state.player.currentStation, let ship = state.player.activeShip,
+              let boarded = state.player.boardedShip else {
+            return fail("startline needs the freshly signed `start origin` career: docked, no flight, passage or orders, no time passed")
+        }
+        func refusal(_ result: CommandResult) -> String {
+            if case .rejected(let rejection) = result { return rejection.message }
+            return "accepted"
+        }
+
+        // 1. The starter stock, sold at the posted price.
+        let stock = boarded.cargo.filter { $0.value > 0 }.sorted { $0.key.rawValue < $1.key.rawValue }
+        for (item, quantity) in stock {
+            let result = store.send(.sell(commodity: item, quantity: quantity, station: port, ship: ship))
+            guard result.wasAccepted else {
+                return fail("selling \(quantity) × \(item.rawValue) was refused: \(refusal(result))")
+            }
+        }
+        guard store.state.player.boardedShip?.cargo.values.allSatisfy({ $0 == 0 }) == true else {
+            return fail("the hold is not empty after selling the starter stock")
+        }
+        let sold = stock.map { "\($0.value) × \($0.key.rawValue.replacingOccurrences(of: "commodity.", with: ""))" }
+        note("  sold the starter stock (\(sold.isEmpty ? "nothing aboard" : sold.joined(separator: ", "))) · cr \(store.state.player.credits)")
+
+        // 2. The desk's fresh defaults for this balance, then mixed work, Flight pace, N flights, service.
+        let credits = store.state.player.credits
+        let terms = StandingOrders(home: port, work: .mixed, priority: .balanced, pace: .flight, trips: flights,
+                                   maximumSpend: min(999_999, max(500, credits - credits / 4)),
+                                   cashReserve: min(5_000, credits / 5), fuelReserve: 2, minimumNet: 50,
+                                   waitDays: 30, service: true)
+
+        // 3. Approved once, as the start key does.
+        let result = store.send(.schedule(.standing(terms), ship: ship))
+        guard result.wasAccepted else { return fail("the standing line was refused: \(refusal(result))") }
+        // Approval dispatches at once; a line can be accepted and still stop at that first dispatch.
+        guard store.state.orders.active != nil else {
+            return fail("the standing line was approved but stopped at its first dispatch: \(store.state.orders.latest?.message ?? "-")")
+        }
+        note("  standing line approved: \(flights) mixed flight(s) from \(port.rawValue), open routing, Flight pace, service on · spend ≤\(terms.maximumSpend) keep \(terms.cashReserve) cr and \(terms.fuelReserve) fuel · min net \(terms.minimumNet)")
+        note(stateSummary())
+        await pause(settle + 0.6)
+        return true
+    }
+
     private func summary(_ state: GameState) -> String {
         String(format: "day %.2f cr %d", Double(state.currentTime.elapsedSeconds) / 86_400, state.player.credits)
     }
 
     // MARK: Script
 
+    /// The origin a first action `start origin NAME` asks for (NAME is matched without regard to
+    /// case: ownName, offWatch, beltRat), nil for any other first action. A malformed
+    /// `start origin …` stops the run before anything is signed.
+    private static func requestedOrigin(_ words: [String]) throws -> CaptainOrigin? {
+        guard words.count >= 2, words[0] == "start", words[1] == "origin" else { return nil }
+        guard words.count == 3, let origin = Fixture.startOrigins.first(where: { $0.rawValue.lowercased() == words[2] }) else {
+            throw PlaytestError("start origin needs one of " + Fixture.startOrigins.map(\.rawValue).joined(separator: ", "))
+        }
+        return origin
+    }
+
     func run(_ script: String, env: [String: String]) async {
-        // `start library` is only understood as the first action.
+        // `start library` and `start origin NAME` are only understood as the first action.
         let firstAction = script.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("#") }
         let words = firstAction?.lowercased().split(separator: " ").map(String.init) ?? []
         do {
-            try start(env, libraryMode: words == ["start", "library"])
+            try start(env, libraryMode: words == ["start", "library"], origin: try Self.requestedOrigin(words))
         } catch {
             fail("start: \(error)")
             return
@@ -682,10 +813,16 @@ private final class PlaytestSession {
             try setVariant(rest)
             await pause(settle)
         case "start":
-            guard step == 1, rest.lowercased() == "library", library != nil else {
-                return fail("`start library` must be the first action of the script")
+            let request = rest.lowercased().split(separator: " ").joined(separator: " ")
+            if step == 1, request == "library", library != nil {
+                note("  library mode (set up before the first step)")
+            } else if step == 1, let startOrigin, request == "origin " + startOrigin.rawValue.lowercased() {
+                note("  \(startOrigin.rawValue) career (signed before the first step)")
+            } else {
+                return fail("`start library` or `start origin ownName|offWatch|beltRat` must be the first action of the script")
             }
-            note("  library mode (set up before the first step)")
+        case "startline":
+            return await startLine(rest)
         case "window":
             return try await windowAction(rest)
         case "captains":
