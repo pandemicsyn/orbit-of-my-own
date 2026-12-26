@@ -185,16 +185,10 @@ enum ShipPainter {
         }
         // Exterior plating includes newly fitted structure. Working spaces
         // are exposed after painting so the cabin lighting never changes.
-        if finish.paint != .factory {
-            let input = CIImage(cgImage: result, options: [.colorSpace: NSNull()])
-            let grade = input.applyingFilter("CIColorCube", parameters: [
-                "inputCubeDimension": dimension,
-                "inputCubeData": colorTable(for: finish.paint, plating: finish.design.plating)
-            ])
-            result = context.createCGImage(grade, from: input.extent, format: .RGBA8, colorSpace: space) ?? result
-        }
+        let unpainted = result
+        result = painted(unpainted, finish.paint, on: finish.design.plating)
         if let edition = finish.edition {
-            result = striped(result, edition: edition)
+            result = striped(result, source: unpainted, finish: finish, edition: edition)
         }
         if let deck {
             result = assemble(result, size: (width, height), sheet: sheet, layers: [deck],
@@ -206,29 +200,45 @@ enum ShipPainter {
         return result
     }
 
-    /// Twin proof bands over the captain’s choice of paint. Source-atop
-    /// preserves the silhouette, including transparent gaps between spars.
-    private static func striped(_ base: CGImage, edition: FactoryEdition) -> CGImage {
+    private static func painted(_ source: CGImage, _ paint: ShipLivery, on plating: ShipDesign.Plating) -> CGImage {
+        guard paint != .factory else { return source }
+        let input = CIImage(cgImage: source, options: [.colorSpace: NSNull()])
+        let grade = input.applyingFilter("CIColorCube", parameters: [
+            "inputCubeDimension": dimension,
+            "inputCubeData": colorTable(for: paint, plating: plating)
+        ])
+        return context.createCGImage(grade, from: input.extent, format: .RGBA8, colorSpace: space) ?? source
+    }
+
+    /// Mask two alternate paint passes into the hull. Both start from the
+    /// same bare panels, so seams, glass and running lights cross the stripe.
+    private static func striped(_ base: CGImage, source: CGImage, finish: ShipFinish, edition: FactoryEdition) -> CGImage {
         guard let canvas = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8,
                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return base }
         let w = CGFloat(base.width), h = CGFloat(base.height)
-        canvas.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
-        canvas.setBlendMode(.sourceAtop)
-        canvas.concatenate(CGAffineTransform(a: w, b: 0, c: 0.18 * w, d: h, tx: -0.09 * w, ty: 0))
+        let frame = CGRect(x: 0, y: 0, width: w, height: h)
+        canvas.draw(base, in: frame)
+        canvas.setBlendMode(.copy)
+        func band(_ start: CGFloat, _ end: CGFloat, _ paint: ShipLivery) {
+            canvas.saveGState()
+            canvas.move(to: CGPoint(x: (start - 0.075) * w, y: 0))
+            canvas.addLine(to: CGPoint(x: (end - 0.075) * w, y: 0))
+            canvas.addLine(to: CGPoint(x: (end + 0.075) * w, y: h))
+            canvas.addLine(to: CGPoint(x: (start + 0.075) * w, y: h))
+            canvas.closePath()
+            canvas.clip()
+            canvas.draw(painted(source, paint, on: finish.design.plating), in: frame)
+            canvas.restoreGState()
+        }
         let accent: ShipLivery = switch edition {
         case .slipstream: .lagoon
         case .loadstar: .solar
         case .anvil: .ember
         case .thermocline: .indigo
         }
-        canvas.setFillColor(gray: 0.06, alpha: 0.7)
-        canvas.fill(CGRect(x: 0.34, y: 0, width: 0.125, height: 1))
-        let rgb = accent.pigment
-        canvas.setFillColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 0.78)
-        canvas.fill(CGRect(x: 0.35, y: 0, width: 0.068, height: 1))
-        canvas.setFillColor(gray: 1, alpha: 0.85)
-        canvas.fill(CGRect(x: 0.432, y: 0, width: 0.022, height: 1))
+        band(0.35, 0.418, finish.paint == accent ? .glacier : accent)
+        band(0.432, 0.454, finish.paint == .graphite ? .glacier : .graphite)
         return canvas.makeImage() ?? base
     }
 

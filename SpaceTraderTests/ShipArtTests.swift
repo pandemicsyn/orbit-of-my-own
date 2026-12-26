@@ -237,6 +237,31 @@ struct ShipArtTests {
         }
     }
 
+    @Test func factoryBandsFollowPaintablePlatingWithoutChangingTheSilhouette() throws {
+        let catalog = GameContent.coreLoop.catalog
+        let editions: [FactoryEdition] = [.slipstream, .loadstar, .anvil, .thermocline]
+        for hull in catalog.hulls.values {
+            let edition = try #require(editions.first { $0.builder == hull.builder })
+            let ship = hull.stockShip(id: ShipID(rawValue: "edition"), serial: 1)
+            let plain = ShipFinish(hull, ship: ship, paint: .lagoon)
+            let proof = ShipFinish(hull, ship: ship, paint: .lagoon, previewEdition: edition)
+            let base = try HullPixels(#require(ShipPainter.image(plain, maxWidth: 320)))
+            let paint = try HullPixels(#require(ShipPainter.image(proof, maxWidth: 320)))
+            var changed = 0, moved = 0, outside = 0
+            for i in base.pixels.indices {
+                let a = base.pixels[i], b = paint.pixels[i]
+                if abs(Int(a >> 24) - Int(b >> 24)) > 1 { moved += 1 }
+                if a != b && a >> 24 == 255 {
+                    let x = i % base.width
+                    if x < base.width / 4 || x > base.width * 55 / 100 { outside += 1 }
+                    changed += 1
+                }
+            }
+            #expect(changed > 12, "\(hull.displayName) has no visible proof bands")
+            #expect(moved == 0 && outside == 0, "\(hull.displayName) repainted beyond the bands")
+        }
+    }
+
     @Test func aRepaintReachesNewStructureAndLeavesTheOccupiedDeckAlone() throws {
         for model in GameContent.coreLoop.catalog.hulls.values {
             let plan = try #require(model.design.plan)

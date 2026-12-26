@@ -117,6 +117,71 @@ struct SpecialistLineTests {
         #expect(try !carries(.bastion, "crusher-relining"))
     }
 
+    @Test(arguments: [0, 365])
+    func theBastionCanFlyTheQuotedOrderInEitherSeason(_ offset: Int) throws {
+        var game = try OrderTestRun.atDealer(.bastion)
+        if offset > 0 { try game.send(.advanceTime(to: game.now.addingDays(offset))) }
+        let load = try #require(game.state.board.offers.first { $0.lane.id == "line.hoists" })
+        let start = game.now
+        let plan = try #require(game.state.twoBuyerPlan(for: load, catalog: game.catalog, planner: navigation))
+        // The shorter first leg changes with the orbits. Selecting the hoists
+        // on the board must not force their buyer to be first.
+        let expected: [FreightLaneID] = offset == 0 ? ["line.hoists", "line.controls"] : ["line.controls", "line.hoists"]
+        #expect(plan.drops.map(\.offer.lane.id) == expected)
+        #expect(plan.load == 160 && plan.capacity == plan.load)
+        #expect(plan.combined.net > plan.single.net && plan.combined.seconds > plan.single.seconds)
+        try game.send(.editVoyagePlan(plan.itinerary, ship: game.ship, revision: 0))
+        var net = 0, fuel = 0
+        for (index, drop) in plan.drops.enumerated() {
+            let saved = try #require(game.state.voyagePlan(for: game.ship))
+            try game.send(.flyVoyagePlan(ship: game.ship, revision: saved.revision))
+            let journey = try #require(game.state.activeJourney)
+            #expect(drop.margin >= 0 && journey.arrivesAt.elapsedSeconds + drop.margin == drop.offer.dueAt.elapsedSeconds)
+            try game.send(.advanceTime(to: journey.arrivesAt))
+            let receipt = try #require(game.state.ledger.latest)
+            #expect(receipt.deliveryPayment == drop.payment)
+            #expect(game.state.consignments.map(\.offer.lane.id) == Array(expected.dropFirst(index + 1)))
+            net += receipt.realizedNet
+            fuel += receipt.manifest.fuelValue
+        }
+        #expect(net == plan.combined.net && fuel == plan.combined.fuel)
+        let elapsed = game.now.elapsedSeconds - start.elapsedSeconds
+        #expect(elapsed == plan.combined.seconds)
+        #expect(plan.combined.ratePerDay == Double(net) * 86_400 / Double(elapsed))
+    }
+
+    @Test func sunfoilSavingsMatchTwoActualFlightsWithTheSameLoad() throws {
+        var stock = try OrderTestRun.atDealer(.albatross)
+        stock.state.player.credits += 220_000
+        stock.state.ledger.cash.spotSales += 220_000
+        let offer = try #require(stock.state.board.offers.first { $0.lane.id == "packet.dispatches" })
+        let install = try stock.state.outfitQuote(.init(system: .sunfoil), for: stock.ship, catalog: stock.catalog)
+        let pair = try #require(stock.state.refitRoute(
+            from: offer.origin, to: offer.destination, loading: offer.commodity, burn: .economy,
+            before: install.ship, after: install.refitted, catalog: stock.catalog, planner: navigation
+        ).matched)
+        var sail = stock
+        try sail.send(.install(install))
+        let paid = stock.state.player.credits - sail.state.player.credits
+        #expect(paid == pair.installation && paid == install.cost)
+        #expect(pair.current.quantity == pair.proposed.quantity)
+        func fly(_ game: inout OrderTestRun) throws -> VoyageReceipt {
+            try game.send(.buy(commodity: offer.commodity, quantity: pair.current.quantity, station: offer.origin, ship: game.ship))
+            try game.send(.depart(destination: offer.destination, burnProfile: .economy, ship: game.ship))
+            let arriving = try #require(game.state.activeJourney).arrivesAt
+            try game.send(.advanceTime(to: arriving))
+            return try #require(game.state.ledger.latest)
+        }
+        let before = try fly(&stock)
+        let after = try fly(&sail)
+        let saving = before.manifest.fuelValue - after.manifest.fuelValue
+        #expect(saving == pair.savings && saving > 0)
+        #expect(sail.now > stock.now)
+        #expect(sail.now.elapsedSeconds - stock.now.elapsedSeconds == pair.secondsChange)
+        let flights = try #require(pair.flights)
+        #expect((flights - 1) * saving < paid && flights * saving >= paid)
+    }
+
     @Test func twoBuyersShareOneFullDeckAndPayAtSeparateStops() throws {
         var game = try OrderTestRun.atDealer(.bastion)
         var jobs: [Consignment] = []

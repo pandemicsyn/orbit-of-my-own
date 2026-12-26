@@ -251,7 +251,10 @@ struct FreightJobsView: View {
         let jobs = desk.jobs.sorted { a, b in
             if (a.offer.commission != nil) != (b.offer.commission != nil) { return a.offer.commission != nil }
             if (a.offer.eventID != nil) != (b.offer.eventID != nil) { return a.offer.eventID != nil }
-            return a.id == featured && b.id != featured
+            if (a.id == featured) != (b.id == featured) { return a.id == featured }
+            // Keep the dispatcher's order within each group. The desk has
+            // already filtered out work the fitted ship cannot carry.
+            return a.offer.lane.isSpecialist && !b.offer.lane.isSpecialist
         }
         let chosen = jobs.first { $0.id == selected }
         let current = chosen ?? jobs.first
@@ -406,6 +409,12 @@ struct FreightJobsView: View {
                     Text(dock.catalog.portName(offer.destination))
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(active ? PortPalette.brass : PortPalette.ink)
+                    if offer.lane.isSpecialist {
+                        Text(offer.lane.name)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(PortPalette.instrumentBlue)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text("\(offer.quantity) × \(dock.catalog.good(offer.commodity))")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(PortPalette.secondaryInk)
@@ -1125,7 +1134,7 @@ struct BuyerComparison: View {
                         notice = issue
                     }
                 }
-                .buttonStyle(StationKeyStyle())
+                .buttonStyle(StationKeyStyle(primary: true))
                 .accessibilityIdentifier("job.pair.adopt")
                 .consoleHelp("Save both drops and their planned purchases for editing in Flight. Nothing is bought or signed.")
                 Button("Keep browsing") { self.proposal = nil }
@@ -1185,33 +1194,60 @@ struct BuyerTerms: View {
     let catalog: GameCatalog
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            DockRule()
+        VStack(alignment: .leading, spacing: 9) {
             SectionLabel("Two buyers", detail: "Hold \(plan.load)/\(plan.capacity)")
+            ResourceGauge(value: plan.load, capacity: plan.capacity, color: PortPalette.instrumentBlue)
             ForEach(Array(plan.drops.enumerated()), id: \.offset) { index, drop in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(index + 1) · \(catalog.portName(drop.offer.destination)) · \(drop.payment.credits)").bold()
-                    Text("\(drop.offer.quantity) × \(catalog.good(drop.offer.commodity)) · \(GameTimeText.interval(drop.margin)) to spare")
+                HStack(spacing: 9) {
+                    CommodityIcon(id: drop.offer.commodity, size: 30)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("\(index + 1) · \(catalog.portName(drop.offer.destination))").bold()
+                            Spacer(minLength: 0)
+                            Text(drop.payment.credits)
+                                .font(.system(.callout, design: .monospaced, weight: .bold))
+                                .foregroundStyle(PortPalette.good)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        Text("\(drop.offer.quantity) × \(catalog.good(drop.offer.commodity)) · \(GameTimeText.interval(drop.margin)) to spare")
+                            .foregroundStyle(PortPalette.secondaryInk)
+                    }
                 }.accessibilityElement(children: .combine)
             }
             if let pickup = plan.itinerary.stops.first {
                 let goods = pickup.purchases.map { "\($0.quantity) × \(catalog.good($0.item))" }
                 Text(goods.isEmpty ? "All cargo aboard" : "To buy · " + goods.joined(separator: ", "))
+                    .foregroundStyle(PortPalette.brass)
             }
-            Text("The second load stays signed aboard after stop 1.").foregroundStyle(PortPalette.secondaryInk)
+            DockRule()
             let pair = plan.combined, alone = plan.single
-            let burn = plan.itinerary.stops.first?.burn.rawValue.capitalized ?? ""
-            Text("Both now · \(burn) · \(pair.net.netText) net including \(pair.fuel.credits) fuel").bold()
+            if let first = plan.itinerary.stops.first {
+                comparison("Both stops", cost: pair, burn: first.burn)
+            }
+            comparison("\(catalog.portName(plan.selected.destination)) alone", cost: alone, burn: plan.directBurn)
+            DockRule()
             let delta = pair.seconds - alone.seconds
-            Text("\(catalog.portName(plan.selected.destination)) alone now · \(plan.directBurn.rawValue.capitalized) · \(alone.net.netText) net")
             let gain = Int(clamping: Int128(pair.net) - Int128(alone.net))
-            Text("Change in net \(gain.netText)").bold()
-                .foregroundStyle(gain > 0 && pair.net > 0 ? PortPalette.good : PortPalette.warning)
-            Text("Change in costs \((pair.expense - alone.expense).netText) · \(GameTimeText.interval(abs(delta))) \(delta < 0 ? "faster" : "longer")")
+            AccountLine("Change in net", gain.netText, color: gain > 0 && pair.net > 0 ? PortPalette.good : PortPalette.warning)
+            AccountLine("Change in costs", (pair.expense - alone.expense).netText)
                 .consoleHelp("Costs include delivered cargo at its purchase price, fuel burned and fees. Both plans leave now and keep spare cargo.")
-            Text("Review before departure. Nothing bought or signed.").foregroundStyle(PortPalette.secondaryInk)
+            AccountLine("Travel time", delta == 0 ? "Unchanged" : "\(GameTimeText.interval(abs(delta))) \(delta < 0 ? "faster" : "longer")")
+            Text("Both leave now. Planning buys and signs nothing. Once you depart, the second load stays reserved until its stop.")
+                .foregroundStyle(PortPalette.secondaryInk)
         }
+        .padding(12)
+        .background(PortPalette.instrument)
+        .overlay(alignment: .leading) { Rectangle().fill(PortPalette.instrumentBlue).frame(width: 2) }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("job.pair.terms")
+    }
+
+    private func comparison(_ title: String, cost: TwoBuyerPlan.Cost, burn: BurnProfile) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            AccountLine("\(title) · \(burn.rawValue.capitalized)", "\(cost.net.netText) net", color: cost.net.netColor)
+            Text("\(cost.ratePerDay.rateText) · \(cost.fuel.credits) fuel")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(PortPalette.secondaryInk)
+        }
     }
 }

@@ -12,6 +12,9 @@ public struct TwoBuyerPlan: Equatable, Sendable {
     public struct Cost: Equatable, Sendable {
         public let net, fuel, expense: Int
         public let seconds: Int64
+        public var ratePerDay: Double {
+            Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(max(1, seconds))
+        }
 
         fileprivate init(_ receipts: [VoyageReceipt], from start: GameTime, to end: GameTime) {
             net = Int(clamping: receipts.reduce(Int128(0)) { $0 + Int128($1.realizedNet) })
