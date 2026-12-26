@@ -8,6 +8,10 @@ These three 2 × 2 portrait sheets were made with the built-in OpenAI image gene
 | [Watch](watch.png) | Tamsin | Del Ibarra | Ada Suri | Luz Vega |
 | [Yards](yards.png) | Nia Sato · Kite | Bram Okeke · Meridian | Darya Volkov · Caldera | Sol Almeida · Pelagic |
 
+## Catalog export
+
+Run `swift ArtSource/Contacts/export.swift` from the repository root on macOS. The [exporter](export.swift) cuts each 1254 × 1254 sheet at its midlines, trims 3 pixels from every cell edge to drop the blended seam and writes twelve 256 × 256 sRGB portraits in sheet order: `character.contact.` followed by `dad`, `kit`, `rue`, `ren`, `tamsin`, `del`, `ada`, `luz`, `kite`, `meridian`, `caldera` and `pelagic`. The same list appears in [AssetManifest](../../Packages/SpaceTraderKit/Sources/GameContent/AssetManifest.swift) and [the asset record](../asset-manifest.json). After a rerun, check that `git status` lists only these twelve image sets and run `swift test --filter contactPortraits` in `Packages/SpaceTraderKit`.
+
 ## Prompts
 
 The exact prompt for each sheet was the following common direction followed by the sheet description.
