@@ -165,6 +165,14 @@ struct ConsoleControlTests {
             host.display()
             pause()
         }
+        if ProcessInfo.processInfo.environment["CONSOLE_CONTROLS_SNAPSHOTS"] != nil,
+           let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let folder = FileManager.default.temporaryDirectory.appending(path: "ConsoleControlSnapshots", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = "license-settled-\(Int(size.width))x\(Int(size.height))\(returning ? "-returning" : "").png"
+            try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: name))
+        }
         let bounds = window.frame
         let pinned = ["license.sign", "license.wallet", "license.randomize"] + (returning ? ["license.cancel"] : [])
         for id in pinned {
@@ -176,6 +184,12 @@ struct ConsoleControlTests {
         let scroll = try #require(read(papers, "accessibilityFrame") as? NSRect)
         #expect(scroll.height >= 160 && scroll.height < bounds.height && bounds.contains(scroll),
                 "The paperwork scrolls inside the window at \(size): \(scroll)")
+        // A tall desktop keeps the full-size featured portrait.
+        if size.height >= 1_000 {
+            let photo = try #require(element("license.photo", in: host))
+            let frame = try #require(read(photo, "accessibilityFrame") as? NSRect)
+            #expect(frame.width >= 300, "The featured portrait is full size at \(size): \(frame)")
+        }
         for id in ["license.origin.ownName", "license.origin.offWatch", "license.origin.beltRat", "license.dispatch"] {
             #expect(element(id, in: host) != nil, "\(id) stays reachable in the paperwork")
         }
@@ -307,10 +321,11 @@ struct ConsoleControlTests {
             #expect(value("probe.switch", in: host) == "1")
         }
 
-        for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800), CGSize(width: 600, height: 540)] {
+        for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800), CGSize(width: 1_470, height: 920),
+                     CGSize(width: 600, height: 540), CGSize(width: 1_800, height: 1_100)] {
             try checkLicenseSignKeyStaysInView(size)
         }
-        for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800)] {
+        for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800), CGSize(width: 1_470, height: 920)] {
             try checkLicenseSignKeyStaysInView(size, returning: true)
         }
 
