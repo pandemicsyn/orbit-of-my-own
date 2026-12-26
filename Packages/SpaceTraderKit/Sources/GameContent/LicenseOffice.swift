@@ -15,7 +15,7 @@ public extension CaptainOrigin {
     var epithet: String {
         switch self {
         case .ownName: "Two family freighters behind you"
-        case .offWatch: "Earth-born, Terran Navy, done"
+        case .offWatch: "Just out of the Terran Navy"
         case .beltRat: "Raised on the Ceres ice trains"
         case .courier: "Relay packets between the inner worlds"
         case .dockworker: "Every rack in the yard, fitted by hand"
@@ -39,7 +39,7 @@ public extension CaptainOrigin {
     var promise: String {
         switch self {
         case .ownName:
-            "They framed a space on the galley wall for your first paid invoice. Their two little boats will be watching how you run yours."
+            "Dad bought a frame for your first paid invoice. The family’s two little boats will be watching how you run yours."
         case .offWatch:
             "Tamsin is still on watch and wants a postcard from the gardens of Venus. The rest of the old watch has civilian plans of its own."
         case .beltRat:
@@ -62,48 +62,6 @@ public extension CaptainOrigin {
     }
 }
 
-public extension FreightPremium {
-    /// Lowercase, for use inside a sentence: "with the miners’ rate".
-    var rateName: String {
-        switch self {
-        case .minersRate: "miners’ rate"
-        case .courierRate: "courier rate"
-        case .regular: "regular customer rate"
-        }
-    }
-}
-
-/// The opening job as the office quotes it. The premium matches the one
-/// the freight board applies to the same lane once the license is signed.
-public struct LicenseDispatch: Equatable, Sendable {
-    public let lane: FreightLane
-    public let premium: FreightPremium?
-
-    /// Base pay plus the trade premium on the freight portion.
-    public var payment: Int {
-        guard let premium else { return lane.payment }
-        let freight = lane.payment - (lane.passenger?.fare ?? 0)
-        return lane.payment + freight * premium.percent / 100
-    }
-}
-
-public extension GameCatalog {
-    func openingDispatch(for origin: CaptainOrigin) -> LicenseDispatch? {
-        guard let registry, let start = starts[origin],
-              let lane = freightLanes.first(where: { $0.id == start.dispatch }) else { return nil }
-        // Mirrors the trade rule in `GameState.premiums(for:)`. At signing no
-        // destination has two deliveries yet and the opening season carries no
-        // market adjustment, so the trade premium is the whole difference.
-        // LicenseOfficeTests compares this quote with the posted offer.
-        let premium: FreightPremium? = switch origin {
-        case .beltRat where lane.origin == registry.ceres: .minersRate
-        case .courier where lane.commodity == registry.mail: .courierRate
-        default: nil
-        }
-        return LicenseDispatch(lane: lane, premium: premium)
-    }
-}
-
 public extension MerchantRegistry {
     /// Normalize a draft from the license office. Rejects origins the office
     /// no longer offers. Off Watch always begins on Earth.
@@ -114,5 +72,14 @@ public extension MerchantRegistry {
         var license = draft
         if license.origin == .offWatch { license.home = earth }
         return license
+    }
+
+    /// A valid, normalized license for previewing an origin's opening job.
+    /// Sign it on a scratch copy of the unsigned state with the command
+    /// handler and read `firstDispatch(in:)`, so the quote is the board's own.
+    func sampleLicense(for origin: CaptainOrigin) -> CaptainLicense? {
+        var license = draft()
+        license.origin = origin
+        return try? newCareer(license)
     }
 }

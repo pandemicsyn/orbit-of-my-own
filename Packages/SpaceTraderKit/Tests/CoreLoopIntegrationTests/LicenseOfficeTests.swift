@@ -39,6 +39,7 @@ struct LicenseOfficeTests {
     }
 
     @Test func newCareerRejectsEarlierOriginsAndPinsOffWatchToEarth() throws {
+        for origin in legacy { #expect(rules.sampleLicense(for: origin) == nil) }
         for origin in legacy {
             var draft = rules.draft()
             draft.origin = origin
@@ -53,23 +54,35 @@ struct LicenseOfficeTests {
         #expect(try rules.newCareer(own) == own, "Other lives keep the chosen homeworld")
     }
 
-    /// The office quote equals the job the freight board posts on signing.
+    /// The office previews the opening job by signing a sample license on a
+    /// scratch copy. That preview is the same offer a real signing posts,
+    /// whatever name, portrait or homeworld the player picks.
     @Test(arguments: CaptainOrigin.newCareers)
-    func officeQuotesTheDispatchTheBoardPosts(_ origin: CaptainOrigin) throws {
-        var draft = rules.draft()
-        draft.origin = origin
-        let license = try rules.newCareer(draft)
+    func samplePreviewIsTheDispatchARealSigningPosts(_ origin: CaptainOrigin) throws {
         var initial = scenario.initialState
         initial.worldSeed = 31
-        let shown = try #require(initial.startingShip(for: origin, in: book))
-        let quote = try #require(book.openingDispatch(for: origin))
-        let signed = handler.transition(for: .signLicense(license), from: initial, catalog: book)
+        let sample = try #require(rules.sampleLicense(for: origin))
+        let normalized = try rules.newCareer(sample)
+        #expect(sample.origin == origin && sample == normalized)
+        let before = initial
+        let preview = handler.transition(for: .signLicense(sample), from: initial, catalog: book)
+        #expect(initial == before && initial.needsLicense(in: book), "A preview signs nothing")
+        let quoted = try #require(preview.state.firstDispatch(in: book))
+        #expect(quoted.lane.id == book.starts[origin]?.dispatch)
+        #expect(quoted.premiums == (origin == .beltRat ? [.minersRate] : []))
+        #expect((quoted.rateBonus > 0) == (origin == .beltRat), "Only the miners’ rate lifts the opening pay")
+
+        var chosen = rules.draft()
+        chosen.origin = origin
+        chosen.name = "Ines Okafor"
+        chosen.callsign = "SKIP"
+        chosen.portrait = .m4
+        chosen.home = try #require(rules.homes.last)
+        let signed = handler.transition(for: .signLicense(try rules.newCareer(chosen)), from: initial, catalog: book)
         #expect(signed.result.wasAccepted)
         let offer = try #require(signed.state.firstDispatch(in: book))
-        #expect(offer.lane.id == quote.lane.id)
-        #expect(offer.lane.payment == quote.payment)
-        #expect(offer.premiums == (quote.premium.map { [$0] } ?? []))
-        #expect(signed.state.player.boardedShip?.hull == shown.hull)
+        #expect(offer == quoted)
+        #expect(signed.state.player.boardedShip?.hull == initial.startingShip(for: origin, in: book)?.hull)
         #expect(signed.state.player.credits == initial.player.credits + origin.workingCapital)
     }
 
@@ -81,7 +94,7 @@ struct LicenseOfficeTests {
             let signed = handler.transition(for: .signLicense(draft), from: scenario.initialState, catalog: book)
             #expect(signed.result.wasAccepted)
             #expect(signed.state.captain?.license.origin == origin)
-            #expect(book.openingDispatch(for: origin) != nil)
+            #expect(signed.state.firstDispatch(in: book)?.lane.id == book.starts[origin]?.dispatch)
         }
     }
 }

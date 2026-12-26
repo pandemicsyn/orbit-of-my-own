@@ -1937,7 +1937,7 @@ extension SpaceTraderTests {
             #expect(license.origin == origin)
             #expect(license.home == (origin == .offWatch ? registry.earth : registry.ceres))
             #expect(store.state.player.credits == scenario.initialState.player.credits + origin.workingCapital)
-            #expect(store.state.firstDispatch(in: store.catalog)?.lane.id == scenario.catalog.openingDispatch(for: origin)?.lane.id)
+            #expect(store.state.firstDispatch(in: store.catalog)?.lane.id == scenario.catalog.starts[origin]?.dispatch)
             #expect(repo.savedEnvelope != nil)
         }
     }

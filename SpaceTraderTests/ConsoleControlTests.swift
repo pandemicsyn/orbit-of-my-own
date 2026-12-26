@@ -123,6 +123,35 @@ struct ConsoleControlTests {
         #expect(store.guide.enabled == guideOn && store.state == state)
     }
 
+    /// On a laptop the paperwork scrolls between a fixed header and footer,
+    /// so the Sign key is in view without scrolling and the draft is untouched.
+    /// Runs inside the assistive test, which turns on the accessibility tree.
+    private func checkLicenseSignKeyStaysInView(_ size: CGSize) throws {
+        let store = GameStore(scenario: GameContent.newCareer, repository: nil, clock: SystemUnixWallClock(),
+                              gameSecondsPerRealSecond: 0)
+        let registry = try #require(store.catalog.registry)
+        let state = store.state
+        let view = CaptainRegistry(store: store, registry: registry, captains: nil, openCaptains: {})
+            .frame(width: size.width, height: size.height).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        defer { window.contentView = nil }
+        let bounds = window.frame
+        for id in ["license.sign", "license.wallet", "license.randomize"] {
+            let element = try #require(element(id, in: host), "\(id) is on the plate")
+            let frame = try #require(read(element, "accessibilityFrame") as? NSRect)
+            #expect(!frame.isEmpty && bounds.contains(frame), "\(id) is in view at \(size): \(frame) in \(bounds)")
+        }
+        for id in ["license.origin.ownName", "license.origin.offWatch", "license.origin.beltRat", "license.dispatch"] {
+            #expect(element(id, in: host) != nil, "\(id) stays reachable in the paperwork")
+        }
+        #expect(store.state == state && store.needsLicense, "Previewing the opening jobs signs nothing")
+    }
+
     // MARK: Accessibility
 
     @MainActor private final class Changes { var count = 0; var locked = 0 }
@@ -233,6 +262,10 @@ struct ConsoleControlTests {
             pause()
             #expect(flips.count == 1)
             #expect(value("probe.switch", in: host) == "1")
+        }
+
+        for size in [CGSize(width: 1_140, height: 780), CGSize(width: 1_280, height: 800), CGSize(width: 600, height: 540)] {
+            try checkLicenseSignKeyStaysInView(size)
         }
 
         let steps = Changes()

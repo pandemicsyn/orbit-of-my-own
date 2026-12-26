@@ -11,6 +11,9 @@ struct CaptainRegistry: View {
     let openCaptains: () -> Void
     @State private var draft: CaptainLicense
     @State private var hints: Bool
+    @State private var paperwork: CGFloat = 0
+    @State private var chrome = (top: CGFloat(0), bottom: CGFloat(0))
+    @State private var openings = OpeningJobs()
     @State private var error: String?
     @FocusState private var focus: Field?
     @FocusState private var lifeFocus: CaptainOrigin?
@@ -35,77 +38,98 @@ struct CaptainRegistry: View {
     var body: some View {
         GeometryReader { proxy in
             let narrow = proxy.size.width < 710
+            let short = proxy.size.height < 900
             let width = min(984, max(260, proxy.size.width - (narrow ? 20 : proxy.size.width < 840 ? 32 : 70)))
             let inset: CGFloat = narrow ? 14 : width < 830 ? 18 : 26
-            let photo = min(304, narrow ? min(256, width - 2 * inset) : max(246, (width * 0.315).rounded()))
+            let photo = min(short ? 236 : 304, narrow ? min(256, width - 2 * inset) : max(short ? 220 : 246, (width * 0.315).rounded()))
             let returning = captains?.returnTo != nil
+            let margin: CGFloat = narrow || returning || short ? 10 : 18
             let papers: CGFloat = (width < 930 ? 1_120 : 1_050) + (returning ? 60 : 0)
-            ScrollView {
+            // The header, Cancel and the Sign footer stay on the plate. Only
+            // the paperwork between them scrolls, and only when it must.
+            let room = max(0, proxy.size.height - 2 * margin)
+            let scroll = paperwork > 0 ? max(min(160, paperwork), min(paperwork, room - chrome.top - chrome.bottom)) : nil
+            VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    header(width: width)
-                    if let captains, let previous = captains.returnTo {
-                        DockRule()
-                        HStack(spacing: 12) {
-                            Button {
-                                do { try captains.resume(previous.slot) }
-                                catch { store.reportUnavailableCaptain(error) }
-                            } label: {
-                                Label("Back to \(previous.callsign)", systemImage: "chevron.left")
-                                    .padding(.horizontal, 6)
-                            }
-                            .buttonStyle(StationKeyStyle(expand: false))
-                            .keyboardShortcut(.cancelAction)
-                            .accessibilityIdentifier("license.cancel")
-                            .consoleHelp("Discard this unsigned draft and return to your captains.")
-                            Spacer(minLength: 0)
-                            if width >= 460 {
-                                Text(narrow ? "Unsigned" : "Your new captain is saved when you sign.")
-                                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
-                            }
+                header(width: width, short: short)
+                if let captains, let previous = captains.returnTo {
+                    DockRule()
+                    HStack(spacing: 12) {
+                        Button {
+                            do { try captains.resume(previous.slot) }
+                            catch { store.reportUnavailableCaptain(error) }
+                        } label: {
+                            Label("Back to \(previous.callsign)", systemImage: "chevron.left")
+                                .padding(.horizontal, 6)
                         }
-                        .padding(.horizontal, inset).padding(.vertical, 8)
+                        .buttonStyle(StationKeyStyle(expand: false))
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("license.cancel")
+                        .consoleHelp("Discard this unsigned draft and return to your captains.")
+                        Spacer(minLength: 0)
+                        if width >= 460 {
+                            Text(narrow ? "Unsigned" : "Your new captain is saved when you sign.")
+                                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        }
                     }
-                    if let notice = store.persistenceNotice {
-                        PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
+                    .padding(.horizontal, inset).padding(.vertical, short ? 6 : 8)
+                }
+                if let notice = store.persistenceNotice {
+                    PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
+                }
+                DockRule()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.top = $0 }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if !narrow, proxy.size.height >= max(910, papers + 200),
+                           let station = store.catalog.stations[registry.ceres],
+                           let starter, let hull = store.catalog.hulls[starter.hull] {
+                            BerthPanorama(station: station, asset: hull.asset,
+                                          state: store.state, ship: starter)
+                                .frame(width: width, height: min(width * 0.405, proxy.size.height - papers))
+                                .clipped()
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                            DockRule()
+                        }
+                        lives(width: width, inset: inset, short: short)
+                        DockRule()
+                        let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
+                            AnyLayout(HStackLayout(alignment: short ? .top : .center, spacing: inset))
+                        layout {
+                            portraitPicker(size: photo, narrow: narrow)
+                            if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
+                            credentials(compact: width < 895)
+                        }
+                        .padding(.horizontal, inset)
+                        .padding(.vertical, returning || short ? 14 : inset)
                     }
-                    if !narrow, proxy.size.height >= max(910, papers + 200),
-                       let station = store.catalog.stations[registry.ceres],
-                       let starter, let hull = store.catalog.hulls[starter.hull] {
-                        BerthPanorama(station: station, asset: hull.asset,
-                                      state: store.state, ship: starter)
-                            .frame(width: width, height: min(width * 0.405, proxy.size.height - papers))
-                            .clipped()
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    DockRule()
-                    lives(width: width, inset: inset)
-                    DockRule()
-                    let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
-                        AnyLayout(HStackLayout(alignment: .center, spacing: inset))
-                    layout {
-                        portraitPicker(size: photo, narrow: narrow)
-                        if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
-                        credentials(compact: width < 895)
-                    }
-                    .padding(.horizontal, inset)
-                    .padding(.vertical, returning ? 14 : inset)
+                    .frame(width: width)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperwork = $0 }
+                }
+                .frame(height: scroll)
+                .scrollDismissesKeyboard(.interactively)
+                .scrollBounceBehavior(.basedOnSize)
+                .accessibilityIdentifier("license.paperwork")
+                VStack(spacing: 0) {
                     DockRule()
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout.weight(.medium)).foregroundStyle(PortPalette.warning).padding(9)
                     }
-                    footer(narrow: narrow, width: width)
+                    footer(narrow: narrow, width: width, short: short)
                 }
-                .frame(width: width)
                 .fixedSize(horizontal: false, vertical: true)
-                .clipShape(ClippedPlate(cut: 14))
-                .background(RegistryPlate())
-                .padding(.vertical, narrow || returning ? 10 : 18)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.bottom = $0 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: width)
+            // Until the paperwork is measured, cap the plate at the window.
+            .frame(maxHeight: scroll == nil ? room : nil)
+            .clipShape(ClippedPlate(cut: 14))
+            .background(RegistryPlate())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
@@ -118,7 +142,7 @@ struct CaptainRegistry: View {
         .sensoryFeedback(.selection, trigger: draft.origin)
     }
 
-    private func header(width: CGFloat) -> some View {
+    private func header(width: CGFloat, short: Bool) -> some View {
         let title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? ProcessInfo.processInfo.processName
         let narrow = width < 825
@@ -126,7 +150,7 @@ struct CaptainRegistry: View {
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             HStack(spacing: narrow ? 10 : 16) {
-                RegistrySeal().frame(width: narrow ? 39 : 56, height: narrow ? 39 : 56)
+                RegistrySeal().frame(width: narrow ? 39 : short ? 48 : 56, height: narrow ? 39 : short ? 48 : 56)
                 VStack(alignment: .leading, spacing: 3) {
                     InstrumentLabel(narrow ? title : "\(title)   /   Ceres Registry", tone: PortPalette.keyLight)
                         .lineLimit(1).minimumScaleFactor(0.80)
@@ -164,7 +188,7 @@ struct CaptainRegistry: View {
             }
         }
         .padding(.horizontal, narrow ? 14 : 26)
-        .padding(.vertical, narrow ? 14 : 18)
+        .padding(.vertical, narrow || short ? 12 : 18)
         .background(LinearGradient(colors: [PortPalette.selected.opacity(0.65), PortPalette.instrument],
                                    startPoint: .leading, endPoint: .trailing))
     }
@@ -285,7 +309,7 @@ struct CaptainRegistry: View {
     /// Three equal cards. Each shows the ship, the money on signing and the
     /// edge that comes with that life. The detail beside the portrait follows
     /// the selected card.
-    private func lives(width: CGFloat, inset: CGFloat) -> some View {
+    private func lives(width: CGFloat, inset: CGFloat, short: Bool) -> some View {
         let stacked = width < 700
         let compact = width < 895
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) :
@@ -302,7 +326,7 @@ struct CaptainRegistry: View {
             .accessibilityAddTraits(.isHeader)
             layout {
                 ForEach(CaptainOrigin.newCareers, id: \.self) { origin in
-                    lifeCard(origin, compact: compact, stacked: stacked)
+                    lifeCard(origin, compact: compact, stacked: stacked, short: short)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -320,10 +344,10 @@ struct CaptainRegistry: View {
             }
         }
         .padding(.horizontal, inset)
-        .padding(.vertical, compact ? 12 : 16)
+        .padding(.vertical, compact || short ? 12 : 16)
     }
 
-    private func lifeCard(_ origin: CaptainOrigin, compact: Bool, stacked: Bool) -> some View {
+    private func lifeCard(_ origin: CaptainOrigin, compact: Bool, stacked: Bool, short: Bool) -> some View {
         let chosen = draft.origin == origin
         let ship = store.state.startingShip(for: origin, in: store.catalog)
         let hull = ship.flatMap { store.catalog.hulls[$0.hull] }
@@ -333,7 +357,7 @@ struct CaptainRegistry: View {
             let art = Group {
                 if let ship, let hull {
                     ShipPortrait(finish: ShipFinish(hull, ship: ship))
-                        .frame(width: stacked ? 96 : nil, height: stacked ? 58 : compact ? 62 : 80)
+                        .frame(width: stacked ? 96 : nil, height: stacked ? 58 : compact || short ? 60 : 80)
                         .frame(maxWidth: stacked ? 96 : .infinity)
                         .id(hull.id)
                 }
@@ -400,7 +424,6 @@ struct CaptainRegistry: View {
     /// the first dispatch waiting at Ceres.
     private func life(compact: Bool) -> some View {
         let origin = draft.origin
-        let dispatch = store.catalog.openingDispatch(for: origin)
         return VStack(alignment: .leading, spacing: compact ? 11 : 13) {
             HStack(spacing: 10) {
                 InstrumentLabel(origin.title)
@@ -425,15 +448,19 @@ struct CaptainRegistry: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("license.benefit")
-            if let dispatch {
-                let lane = dispatch.lane
+            if let offer = openings.offer(for: origin, store: store, registry: registry) {
+                let lane = offer.lane
                 let route = "\(store.catalog.portName(lane.origin)) → \(store.catalog.portName(lane.destination))"
                 let rider = lane.passenger.map { " · \($0.name) aboard" } ?? ""
-                let rate = dispatch.premium.map { " with the \($0.rateName)" } ?? ""
+                let rate = offer.premiums.isEmpty ? "" : ", including \(offer.premiumDescription)"
                 detail("shippingbox.fill", title: "First dispatch", tone: PortPalette.brass) {
                     Text("\(lane.name)  ·  \(route)").font(.system(size: 14, weight: .bold))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text("\(lane.quantity) \(store.catalog.good(lane.commodity))\(rider) · \(dispatch.payment.credits)\(rate) · \(lane.days) days")
+                    Text("\(lane.quantity) \(store.catalog.good(lane.commodity))\(rider) · deliver within \(lane.days) days")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Pays \(lane.payment.credits) before early-delivery bonuses\(rate)")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -457,7 +484,7 @@ struct CaptainRegistry: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func footer(narrow: Bool, width: CGFloat) -> some View {
+    private func footer(narrow: Bool, width: CGFloat, short: Bool) -> some View {
         let layout = width < 930 ? AnyLayout(VStackLayout(spacing: 15)) : AnyLayout(HStackLayout(spacing: 24))
         return layout {
             HStack(spacing: 11) {
@@ -518,7 +545,7 @@ struct CaptainRegistry: View {
             }
         }
         .padding(.horizontal, narrow ? 14 : 26)
-        .padding(.vertical, narrow ? 12 : 16)
+        .padding(.vertical, narrow || short ? 10 : 16)
         .background(PortPalette.deepSteel.opacity(0.88))
     }
 
@@ -529,6 +556,38 @@ struct CaptainRegistry: View {
         } else {
             store.guide.setEnabled(hints)
         }
+    }
+}
+
+/// The opening job for each life, as the engine posts it: a sample license
+/// signed on a scratch copy of the unsigned state. Nothing is saved, the
+/// clock and the live draft are untouched, and each origin is priced once.
+@MainActor
+private final class OpeningJobs {
+    private struct Desk: Equatable {
+        let time: GameTime
+        let seed: UInt64?
+        let credits: Int
+        let ship: ShipID?
+    }
+    private var offers: [CaptainOrigin: FreightOffer?] = [:]
+    private var desk: Desk?
+
+    func offer(for origin: CaptainOrigin, store: GameStore, registry: MerchantRegistry) -> FreightOffer? {
+        let state = store.state
+        let current = Desk(time: state.currentTime, seed: state.worldSeed, credits: state.player.credits,
+                           ship: state.player.boardedShip?.id)
+        if desk != current {
+            desk = current
+            offers = [:]
+        }
+        if let known = offers[origin] { return known }
+        let offer = registry.sampleLicense(for: origin).flatMap { sample -> FreightOffer? in
+            let signed = store.preview(.signLicense(sample))
+            return signed.result.wasAccepted ? signed.state.firstDispatch(in: store.catalog) : nil
+        }
+        offers[origin] = offer
+        return offer
     }
 }
 
