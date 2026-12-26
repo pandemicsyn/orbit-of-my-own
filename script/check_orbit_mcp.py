@@ -158,8 +158,15 @@ def rehearse_shipyards(call, before, samples, binary):
     assert call("validate_content", pack=failure)["status"] == "valid"
     report = call("simulate_scenario", pack=failure)["stories"][0]
     changes = report["builderChange"]["comparisons"]
-    assert report["viable"] and len(changes) == 6
-    last = max(c["day"] for c in changes)
+    # The trial must report every factory model at both the withdrawal
+    # and the closure, even as the builder adds ships to its line.
+    builder = failure["builderChange"]["builder"]
+    models = sorted(h["id"] for h in before["hulls"] if h["builder"] == builder)
+    dates = sorted({c["day"] for c in changes})
+    assert report["viable"] and len(dates) == 2 and "hull.bastion" in models
+    for day in dates:
+        assert sorted(c["hull"] for c in changes if c["day"] == day) == models
+    last = dates[-1]
     assert any(c["proposed"]["factoryPorts"] == ["station.earth-luna-gateway"]
                for c in changes if c["day"] < last and c["hull"] == "hull.mule")
     for c in changes:
