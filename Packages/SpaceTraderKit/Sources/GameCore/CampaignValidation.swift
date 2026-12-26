@@ -186,7 +186,8 @@ private extension MerchantRegistry {
         case .any(let terms):
             let options = terms.map { origins(for: $0, seen: seen) }
             return options.contains { $0 == nil } ? nil : options.compactMap { $0 }.reduce(into: []) { $0.formUnion($1) }
-        case .visited, .deliveries, .delivered, .repaired: return nil
+        case .after(let moment, _): return origins(for: .received(moment), seen: seen)
+        case .visited, .deliveries, .delivered, .repaired, .witnessed, .jobs, .acquired, .seasons, .called: return nil
         }
     }
 }

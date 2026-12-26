@@ -8,7 +8,11 @@ extension GameState {
         let records = markets.values.flatMap(\.industryNotices)
         var changes: [String: IndustryNotice] = [:]
         var paid = Set<FreightLaneID>(), journeys = Set<JourneyID>()
-        guard campaigns.count <= 128, Set(campaigns.map(\.id)).count == campaigns.count else { throw invalid }
+        // A full library (32 pins of four campaigns) fits the public cap. The
+        // built-in arcs sit outside it, one per origin at most.
+        let personal = campaigns.filter { $0.source.isPersonal }.count
+        guard campaigns.count - personal <= 128, personal <= CaptainLives.origins.count,
+              Set(campaigns.map(\.id)).count == campaigns.count else { throw invalid }
         if world != nil {
             for pin in catalog.contentPacks where pin.enabled {
                 for arc in pin.campaigns where qualifies(for: arc, namespace: pin.id, catalog: catalog) {

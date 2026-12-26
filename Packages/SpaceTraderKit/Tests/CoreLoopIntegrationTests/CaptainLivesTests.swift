@@ -21,7 +21,7 @@ private let fixture = """
   "stories": [],
   "campaigns": [
     {
-      "id": "family", "title": "Under my own name", "when": { "origin": "ownName" },
+      "id": "family", "title": "Under my own name", "when": { "origin": "ownName", "paidTrips": 6 },
       "contacts": [
         { "id": "mara", "name": "Mara", "role": "Your mother · Tern, family freighter" },
         { "id": "jo", "name": "Jo", "role": "Your cousin · Wren, family freighter" }
@@ -62,7 +62,7 @@ private let fixture = """
       ]
     },
     {
-      "id": "watch", "title": "Off watch", "when": { "origin": "offWatch" },
+      "id": "watch", "title": "Off watch", "when": { "origin": "offWatch", "paidTrips": 6 },
       "contacts": [{ "id": "tamsin", "name": "Tamsin", "role": "Former watchmate · Terran Navy" }],
       "steps": [{
         "id": "gardens", "sender": "tamsin", "days": 540,
@@ -78,7 +78,7 @@ private let fixture = """
       }]
     },
     {
-      "id": "belt", "title": "Belt rat", "when": { "origin": "beltRat" },
+      "id": "belt", "title": "Belt rat", "when": { "origin": "beltRat", "paidTrips": 6 },
       "contacts": [{ "id": "orla", "name": "Orla", "role": "Dispatcher · Ceres docks" }],
       "steps": [{
         "id": "shipment", "sender": "orla", "days": 460,
@@ -112,6 +112,12 @@ private let bare: GameCatalog = {
     return catalog
 }()
 private let lives = try! bare.installingLives(Data(fixture.utf8))
+
+/// The resource exactly as the app bundles it.
+private func bundledLives() throws -> Data {
+    let package = (0..<3).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+    return try Data(contentsOf: package.appendingPathComponent("Sources/GameContent/Resources/CaptainLives.json"))
+}
 
 private struct Wall: UnixWallClock {
     let seconds: Int64
@@ -187,7 +193,7 @@ struct CaptainLivesTests {
     @Test func theBuiltInEditionStaysOutOfThePackLibraryAndCannotBeImpersonated() throws {
         let base = bare
         #expect(base.personalCampaigns.isEmpty && base.personalCampaign("family") == nil)
-        #expect(GameContent.newCareer.catalog.lives?.title == nil || GameContent.newCareer.catalog.personalCampaigns.count == 3)
+        #expect(GameContent.newCareer.catalog.personalCampaigns.map(\.id) == ["family", "watch", "belt"])
         #expect(GameContent.coreLoop.catalog.lives == nil, "Unlicensed fixtures never receive personal mail.")
         #expect(lives.contentPacks == base.contentPacks)
         #expect(lives.personalCampaigns.map(\.id) == ["family", "watch", "belt"])
@@ -199,13 +205,20 @@ struct CaptainLivesTests {
         #expect(lives.campaign(StoryReference(namespace: "orbit.lives", revision: 2, story: "family")) == nil)
         #expect(lives.campaignLane(family.laneID(step: "invoice", job: "frame"))?.payment == 780)
 
-        // Trusted content arrives only through assembly, exactly once.
+        // Trusted content arrives only through assembly, exactly once, and the
+        // real loader takes nothing but the frozen bundled document.
         #expect(throws: ContentError.self) { try lives.installingLives(Data(fixture.utf8)) }
+        #expect(throws: ContentError.self) { try bare.installingBundledLives(Data(fixture.utf8)) }
+        let shipped = try bare.installingBundledLives(bundledLives())
+        #expect(shipped.lives == GameContent.newCareer.catalog.lives)
+        #expect(shipped.lives?.checksum == CaptainLives.publishedChecksum)
         #expect(throws: ContentError.self) { try base.installingContent(Data(fixture.utf8)) }
         for (old, bad) in [("\"revision\": 1", "\"revision\": 2"),
                            ("\"namespace\": \"orbit.lives\"", "\"namespace\": \"orbit.salvage\""),
                            ("\"origin\": \"offWatch\"", "\"origin\": \"ownName\""),
                            ("\"id\": \"belt\"", "\"id\": \"strike\""),
+                           ("\"origin\": \"beltRat\", \"paidTrips\": 6", "\"origin\": \"beltRat\""),
+                           ("\"days\": 460,\n        \"message\": \"The miners", "\"days\": 460, \"industry\": { \"site\": \"arcadia.works\", \"status\": \"reduced\" },\n        \"message\": \"The miners"),
                            ("\"payment\": 780", "\"payment\": 90000")] {
             #expect(throws: ContentError.self) { try base.installingLives(Data(fixture.replacingOccurrences(of: old, with: bad).utf8)) }
         }
@@ -252,6 +265,60 @@ struct CaptainLivesTests {
         let control = try OrderTestRun.career(.dockworker)
         #expect(control.state.campaigns.isEmpty && control.state.paidTripsBeforePersonalMail(catalog: lives) == nil)
         #expect(control.state.personalMailEdition == 1, "Every career with an open wire is checked against the edition.")
+    }
+
+    @Test func eachArcOpensAtItsOwnAuthoredThreshold() throws {
+        // The shipped edition holds every origin's first letter for six trips.
+        #expect(GameContent.newCareer.catalog.personalCampaigns.map { $0.when?.paidTrips } == [6, 6, 6])
+        let early = try bare.installingLives(Data(fixture.replacingOccurrences(
+            of: "\"origin\": \"ownName\", \"paidTrips\": 6", with: "\"origin\": \"ownName\", \"paidTrips\": 3").utf8))
+        var run = try OrderTestRun.career(.ownName, catalog: early, trips: 2)
+        #expect(run.state.campaigns.isEmpty && run.state.paidTripsBeforePersonalMail(catalog: early) == 1)
+        try run.spotTrip(to: run.state.player.currentStation == ceres ? mars : ceres)
+        #expect(run.state.ledger.paidTrips == 3 && run.family?.eligibleAt == run.now)
+        #expect(run.state.paidTripsBeforePersonalMail(catalog: early) == nil)
+        try run.reload(base: early)
+        #expect(run.state.personalRuns.count == 1)
+    }
+
+    @Test func aFullPackLibraryKeepsEveryRunBesideThePersonalStory() throws {
+        // orbit.salvage holds one of the 32 pins, so 31 packs of four campaigns
+        // is the largest library a career can install.
+        var catalog = lives
+        let slots = 32 - catalog.contentPacks.count
+        for index in 0..<slots {
+            let arcs = (0..<4).map { arc in """
+                {"id": "c\(arc)", "title": "Library \(index)-\(arc)", "when": {"deliveries": 1},
+                 "contacts": [{"id": "desk", "name": "Desk", "role": "Library clerk"}],
+                 "steps": [{"id": "ask", "sender": "desk", "days": 540, "message": "A small favor.",
+                   "jobs": [{"id": "run", "sender": "desk", "name": "Favor", "origin": "station.ceres-mining-one",
+                     "destination": "station.mars-arcadia-exchange", "commodity": "commodity.ore", "quantity": 8, "payment": 780,
+                     "delivered": {"message": "Thanks.", "ending": "done"}}],
+                   "declined": {"message": "Fine.", "ending": "no"}, "missed": {"message": "Late.", "ending": "late"}}]}
+                """ }
+            let pack = """
+                {"schemaVersion": 1, "namespace": "library.p\(index)", "revision": 1, "title": "Library \(index)",
+                 "stories": [], "campaigns": [\(arcs.joined(separator: ","))]}
+                """
+            catalog = try catalog.installingContent(Data(pack.utf8))
+        }
+        #expect(catalog.contentPacks.count == 32)
+        var run = try OrderTestRun.career(.ownName, catalog: catalog)
+        #expect(run.state.campaigns.count == slots * 4 + 1 && run.state.personalRuns.count == 1)
+        try run.reload()
+        try run.reload(days: 600)
+        #expect(run.state.campaigns.count == slots * 4 + 1)
+        #expect(run.family?.ending(in: run.catalog) == "quiet-year")
+        // Independent checks still reject a duplicated or forged entry.
+        var twice = run
+        twice.state.campaignHistory?.append(try #require(run.state.campaigns.first))
+        #expect(throws: OfflineReconciliationError.self) { try twice.reload() }
+        var doubled = run
+        doubled.state.campaignHistory?.append(try #require(run.family))
+        #expect(throws: OfflineReconciliationError.self) { try doubled.reload() }
+        var lost = run
+        lost.state.campaignHistory?.removeFirst()
+        #expect(throws: OfflineReconciliationError.self) { try lost.reload() }
     }
 
     @Test func personalLettersAddWorkWithoutDisplacingPublicOrPrivateOffers() throws {

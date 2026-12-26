@@ -54,7 +54,8 @@ private extension OrderTestRun {
         run.topUp()
         try run.send(.signAndDepart(offer: opening.id, burnProfile: .economy, ship: run.ship))
         try run.send(.advanceTime(to: #require(run.state.activeJourney?.arrivesAt)))
-        while run.state.ledger.paidTrips < CaptainLives.paidTripsBeforeMail {
+        let threshold = try #require(run.catalog.personalCampaign(for: origin)?.when?.paidTrips)
+        while run.state.ledger.paidTrips < threshold {
             try run.spotTrip(to: run.state.player.currentStation == ceresPort ? marsPort : ceresPort)
         }
         return run

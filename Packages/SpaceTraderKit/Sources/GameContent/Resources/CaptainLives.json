@@ -8,7 +8,7 @@
     {
       "id": "family",
       "title": "Halfpenny and Tuesday",
-      "when": { "origin": "ownName" },
+      "when": { "origin": "ownName", "paidTrips": 6 },
       "contacts": [
         { "id": "dad", "name": "Dad", "role": "Independent skipper · the family freighters" },
         { "id": "kit", "name": "Kit", "role": "Your younger sister · the family freighters" },
@@ -134,7 +134,7 @@
     {
       "id": "watch",
       "title": "The Old Watch",
-      "when": { "origin": "offWatch" },
+      "when": { "origin": "offWatch", "paidTrips": 6 },
       "contacts": [
         { "id": "tamsin", "name": "Tamsin", "role": "Your old watchmate" },
         { "id": "del", "name": "Del Ibarra", "role": "Retired ship’s surgeon · Venus" },
@@ -260,7 +260,7 @@
     {
       "id": "belt",
       "title": "The Next Load Out",
-      "when": { "origin": "beltRat" },
+      "when": { "origin": "beltRat", "paidTrips": 6 },
       "contacts": [
         { "id": "ren", "name": "Ren Dlamini", "role": "Organizer · Ceres crane crews" },
         { "id": "luz", "name": "Luz Vega", "role": "Ice hauler · Ceres tugs" },

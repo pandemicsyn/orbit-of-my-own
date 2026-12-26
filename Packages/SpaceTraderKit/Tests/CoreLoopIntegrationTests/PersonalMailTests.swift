@@ -19,7 +19,7 @@ private let fixture = """
   "schemaVersion": 1, "namespace": "orbit.lives", "revision": 1, "title": "Captain's lives",
   "stories": [],
   "campaigns": [{
-    "id": "family", "title": "Under my own name", "when": { "origin": "ownName" },
+    "id": "family", "title": "Under my own name", "when": { "origin": "ownName", "paidTrips": 6 },
     "contacts": [
       { "id": "mara", "name": "Mara", "role": "Your mother · Tern, family freighter" },
       { "id": "jo", "name": "Jo", "role": "Your cousin · Wren, family freighter" }
