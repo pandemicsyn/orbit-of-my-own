@@ -837,7 +837,7 @@ private struct BuilderLaneRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .plot(let origin):
             HStack(spacing: 8) {
-                Text("Opens a flight plan to \(catalog.portName(origin)). You can review it before signing.")
+                Text("Opens Flight to review the route. Nothing is signed here.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
