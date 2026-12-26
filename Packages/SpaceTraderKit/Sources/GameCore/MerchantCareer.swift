@@ -5,6 +5,9 @@ import Foundation
 struct ModelBook: Codable, Equatable, Sendable {
     var collected: Set<ShipHullID> = []
     var target: ShipHullID?
+    /// Distinctions entered in the register, by `CareerDistinctionKey`.
+    /// Absent until the first one, so earlier saves encode unchanged.
+    var honors: [String: GameTime]?
 }
 
 public extension ShipTier {
@@ -150,9 +153,11 @@ public extension GameState {
 extension GameState {
     mutating func recordPurchase(_ id: ShipHullID, catalog: GameCatalog) {
         guard captain != nil else { return }
-        var models = ModelBook(collected: collectedModels(in: catalog), target: savingsTarget)
+        var models = captain?.models?.wrappedValue ?? ModelBook()
+        models.collected = collectedModels(in: catalog)
         models.collected.insert(id)
         if models.target == id { models.target = nil }
+        models.honors = recordedHonors(for: models.collected, previous: models.honors, catalog: catalog)
         captain?.models = .value(models)
     }
 
@@ -167,8 +172,10 @@ extension GameState {
                 throw CommandRejection(.invalidState, "That model is already in your hangar.")
             }
         }
-        let collection = collectedModels(in: catalog)
-        captain?.models = .value(ModelBook(collected: collection, target: id))
+        var models = captain?.models?.wrappedValue ?? ModelBook()
+        models.collected = collectedModels(in: catalog)
+        models.target = id
+        captain?.models = .value(models)
         return .targetChanged(id)
     }
 }
@@ -176,6 +183,7 @@ extension GameState {
 extension CaptainRecord {
     func validCollection(in state: GameState, catalog: GameCatalog) -> Bool {
         guard let book = models?.wrappedValue else { return true }
+        guard book.validHonors(issued: issued, now: state.currentTime, catalog: catalog) else { return false }
         guard !book.collected.isEmpty, book.collected.allSatisfy({ id in
             guard let hull = catalog.hulls[id] else { return false }
             return hull.availability(at: state.currentTime) != .announced

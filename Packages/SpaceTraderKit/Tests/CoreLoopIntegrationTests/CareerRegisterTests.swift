@@ -1,0 +1,177 @@
+import Foundation
+import GameContent
+@testable import GameCore
+import GamePersistence
+import Testing
+
+private let ceres = StationID(rawValue: "station.ceres-mining-one")
+private let gantry = ShipHullID(rawValue: "hull.gantry")
+
+private extension OrderTestRun {
+    /// Market sales keep the license balance and the cash flow in step.
+    mutating func windfall(_ amount: Int) {
+        state.ledger.cash.spotSales += amount
+        state.player.credits += amount
+    }
+
+    mutating func qualify(for tier: ShipTier) throws {
+        while state.ledger.paidTrips < tier.qualifyingTrips { try state.ledger.recordOtherPaidTrip() }
+    }
+
+    mutating func pass(days: Int) throws {
+        try send(.advanceTime(to: now.addingDays(days)))
+    }
+
+    var register: CareerRegister { state.careerRegister(in: catalog) }
+    var honors: [String: GameTime]? { state.captain?.models?.wrappedValue.honors }
+}
+
+struct CareerRegisterTests {
+    @Test(arguments: [CaptainOrigin.ownName, .offWatch, .beltRat])
+    func aNewLicenseStartsWithOpenGoalsAndSavesNoHonors(_ origin: CaptainOrigin) throws {
+        let game = try OrderTestRun(sellSpare: false, origin: origin)
+        let register = game.register
+        let start = try #require(game.catalog.hulls[game.state.player.boardedShip!.hull])
+        #expect(register.earned.isEmpty)
+        #expect(register.registered == [start.id])
+        let trade = try #require(register.distinction(.firstTradeUp))
+        #expect(!trade.isEarned && trade.goal == 1)
+        #expect(!trade.advancing.isEmpty)
+        #expect(trade.advancing.allSatisfy { game.catalog.hulls[$0]!.tier != start.tier })
+        // The starting builder's line already shows one model.
+        if let line = register.distinction(.builderLine(start.builder)) {
+            #expect(line.count == 1 && !line.advancing.contains(start.id))
+        }
+        let service = game.catalog.hulls.values.filter { $0.availability(at: game.now) != .announced }
+        #expect(register.distinction(.baseRegister)?.goal == service.filter(\.isBaseModel).count)
+        #expect(register.inService.count == service.count)
+        // Nothing is entered at signing, so a new save encodes as before.
+        #expect(game.honors == nil)
+        let text = String(decoding: try JSONEncoder().encode(game.state), as: UTF8.self)
+        #expect(!text.contains("honors"))
+        let next = register.upcoming(limit: 3) { game.state.purchasePrice(for: game.catalog.hulls[$0]!) }
+        #expect(!next.isEmpty && next.count <= 3)
+        #expect(next.allSatisfy { $0.distinction.advancing.contains($0.model) && !$0.distinction.isEarned })
+        let prices = next.map { game.state.purchasePrice(for: game.catalog.hulls[$0.model]!) }
+        #expect(prices == prices.sorted())
+        let models = register.nextModels(limit: 3) { game.state.purchasePrice(for: game.catalog.hulls[$0]!) }
+        #expect(Set(models.map(\.model)).count == models.count && !models.isEmpty)
+        #expect(models.allSatisfy { !$0.advances.isEmpty && $0.advances == register.advanced(by: $0.model) })
+    }
+
+    @Test func aTradeUpIsEnteredOnceAndSurvivesTheTradeInAndBuyback() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        let model = try #require(game.catalog.hulls[gantry])
+        try game.qualify(for: model.tier)
+        game.windfall(model.price * 3)
+        try game.send(.purchase(game.state.purchaseQuote(for: gantry, catalog: game.catalog)))
+        let entered = game.now
+        let trade = try #require(game.register.distinction(.firstTradeUp))
+        #expect(trade.isEarned && trade.earnedAt == entered && trade.advancing.isEmpty)
+        #expect(game.honors == [CareerDistinctionKey.firstTradeUp.rawValue: entered])
+        let registered = game.register.registered
+        #expect(registered == [.pipit, gantry])
+
+        // Trade the Gantry for a second Pipit, then buy the same Gantry back.
+        try game.pass(days: 2)
+        try game.send(.purchase(game.state.purchaseQuote(for: .pipit, trading: game.ship, catalog: game.catalog)))
+        #expect(!game.state.player.ownedShips.values.contains { $0.hull == gantry })
+        #expect(game.register.registered == registered)
+        try game.pass(days: 2)
+        let lot = try #require(game.state.usedShips(at: ceres, catalog: game.catalog).first { $0.isTradeIn && $0.ship.hull == gantry })
+        try game.send(.purchase(game.state.purchaseQuote(listing: lot.id, catalog: game.catalog)))
+        #expect(game.register.registered == registered)
+        #expect(game.register.distinction(.firstTradeUp)?.earnedAt == entered)
+        #expect(game.register.distinction(.everyBand)?.count == 2)
+
+        // Clearing and setting a savings target keeps the entry.
+        try game.send(.saveFor(.init(rawValue: "hull.mule")))
+        try game.send(.saveFor(nil))
+        #expect(game.honors == [CareerDistinctionKey.firstTradeUp.rawValue: entered])
+        let restored = try game.sleep(0).state
+        #expect(restored.careerRegister(in: game.catalog) == game.register)
+
+        // Lifetime figures come from the lifetime ledger, not the receipts.
+        let lifetime = try #require(game.register.lifetime)
+        #expect(lifetime.cashSinceLicense == game.state.ledger.cash.change)
+        #expect(lifetime.spentOnShips == game.state.ledger.cash.shipsBought && lifetime.spentOnShips > model.price)
+        #expect(lifetime.tradeInCredit == game.state.ledger.cash.tradeIns && lifetime.tradeInCredit > 0)
+        #expect(lifetime.paidTrips == game.state.ledger.paidTrips)
+        #expect(lifetime.portsVisited == game.state.captain?.visits.count)
+    }
+
+    @Test func entriesStayEarnedWhenPacksAddModelsAndBuildersLater() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        for hull in game.catalog.hullsByPrice { game.state.recordPurchase(hull.id, catalog: game.catalog) }
+        try game.state.checkCaptain(catalog: game.catalog)
+        let complete = game.register
+        let founding = try #require(complete.distinction(.baseRegister))
+        #expect(founding.isEarned && founding.earnedAt == game.now && founding.goal == game.catalog.hulls.count)
+        #expect(complete.distinction(.fullRegister) == nil)
+        #expect(complete.open.isEmpty)
+        let lines = complete.distinctions.filter { $0.family == .builder }
+        #expect(!lines.isEmpty && lines.allSatisfy { $0.goal > 1 && $0.isEarned })
+        let yards = try #require(complete.distinction(.everyYard))
+        let before = yards.goal
+
+        var library = try game.catalog.installingContent(GameContent.northlight(), at: game.now)
+        library = try library.installingContent(GameContent.lastCaravel(), at: game.now)
+        game.catalog = library
+        let added = library.hullsByPrice.filter { !$0.isBaseModel }
+        #expect(!added.isEmpty)
+        let launches = added.compactMap { $0.introduction?.launch ?? $0.production?.launch }
+        let launch = try #require(launches.max())
+        try game.send(.advanceTime(to: launch.addingDays(1)))
+        #expect(added.allSatisfy { $0.availability(at: game.now) != .announced })
+
+        let grown = game.register
+        #expect(grown.distinction(.baseRegister)?.earnedAt == founding.earnedAt)
+        let all = try #require(grown.distinction(.fullRegister))
+        #expect(!all.isEarned && Set(all.advancing) == Set(added.map(\.id)))
+        let wider = try #require(grown.distinction(.everyYard))
+        #expect(wider.goal == before + 1 && wider.isEarned && wider.outgrown)
+        let meridian = try #require(grown.distinction(.builderLine(.meridian)))
+        #expect(meridian.isEarned && meridian.outgrown && meridian.remaining == 1)
+        #expect(grown.distinctions.filter { $0.family == .builder }.count == lines.count)
+        for model in added { #expect(grown.advanced(by: model.id).contains { $0.key == .fullRegister }) }
+        try game.state.checkCaptain(catalog: game.catalog)
+
+        for model in added { game.state.recordPurchase(model.id, catalog: game.catalog) }
+        let finished = game.register
+        #expect(finished.distinction(.fullRegister)?.earnedAt == game.now)
+        #expect(finished.distinction(.everyYard)?.earnedAt == yards.earnedAt)
+        #expect(finished.open.isEmpty)
+        try game.state.checkCaptain(catalog: game.catalog)
+    }
+
+    @Test func anEarlierCareerShowsMetEntriesWithoutInventingADate() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        game.state.captain?.models = nil
+        game.state.player.ownedShips[.init(rawValue: "ship.player.77")] =
+            game.catalog.hulls[gantry]!.stockShip(id: .init(rawValue: "ship.player.77"), serial: 77)
+        let trade = try #require(game.register.distinction(.firstTradeUp))
+        #expect(trade.isEarned && trade.earnedAt == nil)
+    }
+
+    @Test func damagedHonorsAreRejected() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        game.state.recordPurchase(gantry, catalog: game.catalog)
+        try game.state.checkCaptain(catalog: game.catalog)
+        let issued = try #require(game.state.captain?.issued)
+        let damage: [[String: GameTime]] = [
+            [:],
+            ["line.Unknown Yard": game.now],
+            ["somethingElse": game.now],
+            [CareerDistinctionKey.firstTradeUp.rawValue: game.now.addingDays(1)],
+            [CareerDistinctionKey.firstTradeUp.rawValue: GameTime(elapsedSeconds: issued.elapsedSeconds - 1)],
+        ]
+        for honors in damage {
+            var damaged = game.state
+            damaged.captain?.models?.wrappedValue.honors = honors
+            #expect(throws: CommandRejection.self) { try damaged.checkCaptain(catalog: game.catalog) }
+        }
+        var line = game.state
+        line.captain?.models?.wrappedValue.honors = [CareerDistinctionKey.builderLine(.kite).rawValue: game.now]
+        try line.checkCaptain(catalog: game.catalog)
+    }
+}
