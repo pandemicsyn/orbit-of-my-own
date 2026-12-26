@@ -127,12 +127,23 @@ enum WireTool: String, CaseIterable, Sendable {
             "id": id, "sender": id, "message": string, "delayDays": int(0, 36_500), "days": int(60, 3_650),
             "industry": change, "jobs": list(job, max: 2), "declined": outcome, "missed": outcome
         ], required: ["id", "sender", "message", "days", "jobs", "declined", "missed"])
-        let gate = object([
+        var collected = id
+        collected["description"] = "A hulls[].id from get_universe. Counts once registered, including after a trade-in."
+        var commission = object(["id": id, "deliveries": int(1, 100)], required: ["id"])
+        commission["description"] = "A commissions[].id from get_universe. Omit deliveries for an offered relationship. Otherwise 1 to that commission's limit."
+        var personal = object([
+            "story": ["type": "string", "enum": Campaign.Trigger.personalStories.sorted()],
+            "result": id
+        ])
+        personal["description"] = "A named ending from personalStories in get_universe."
+        var gate = object([
             "deliveries": int(1, 10_000), "deliveredLane": id,
             "origin": ["type": "string", "enum": CaptainOrigin.allCases.map(\.rawValue)],
             "award": object(["program": id, "reason": ["type": "string", "enum": ["qualified", "declined", "expired"]]]),
-            "ending": object(["campaign": id, "result": id])
+            "ending": object(["campaign": id, "result": id]),
+            "paidTrips": int(1, 10_000), "collected": collected, "commission": commission, "personal": personal
         ], required: [])
+        gate["description"] = "Every supplied condition must hold. paidTrips, collected, commission and personal read the captain's private career. A campaign using them, or following one through ending, cannot change an industrial site."
         let campaign = object([
             "id": id, "title": string, "when": gate, "artwork": id,
             "contacts": list(object(["id": id, "name": string, "role": string]), max: 8),

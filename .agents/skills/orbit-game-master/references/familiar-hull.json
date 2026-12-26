@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "namespace": "ceres.familiar-hull",
+  "revision": 1,
+  "title": "A Familiar Hull",
+  "stories": [],
+  "campaigns": [
+    {
+      "id": "bigger-berth",
+      "title": "Vale asks for the Mule",
+      "when": {
+        "collected": "hull.mule",
+        "commission": { "id": "vale", "deliveries": 1 },
+        "paidTrips": 30
+      },
+      "contacts": [
+        { "id": "imani", "name": "Imani Vale", "role": "Water allotment clerk, Ceres Mining One" },
+        { "id": "dax", "name": "Dax Morrow", "role": "Night-shift dock chief, Ceres Mining One" }
+      ],
+      "steps": [
+        {
+          "id": "pumps",
+          "sender": "imani",
+          "days": 300,
+          "message": "Saw a Mule on the Mars register with your name on it. The dock pumps are failing one at a time and nobody else here can lift six crates at once. Same rate as the water, if you can spare the run.",
+          "jobs": [
+            {
+              "id": "pump-crates",
+              "sender": "imani",
+              "name": "Dock pump crates",
+              "origin": "station.mars-arcadia-exchange",
+              "destination": "station.ceres-mining-one",
+              "commodity": "commodity.machinery",
+              "quantity": 6,
+              "payment": 1500,
+              "bonus": 300,
+              "delivered": {
+                "message": "Dax had the first pump running before your tanks cooled. He wants to talk about the next shipment.",
+                "next": "shipment"
+              }
+            }
+          ],
+          "declined": {
+            "message": "Understood. Dax will patch the old pumps and we'll queue for a Meridian tender.",
+            "ending": "passed-over"
+          },
+          "missed": {
+            "message": "The pumps held out until the season ended. We'll talk again when the ice moves.",
+            "ending": "quiet-season"
+          }
+        },
+        {
+          "id": "shipment",
+          "sender": "dax",
+          "days": 240,
+          "message": "Two crews want the same berth. My people need spare seals from Mars before the shift change. The buyers want water on its way to Arcadia now. Whoever you fly for gets the berth this season.",
+          "jobs": [
+            {
+              "id": "crew-seals",
+              "sender": "dax",
+              "name": "Dock crew seals",
+              "origin": "station.mars-arcadia-exchange",
+              "destination": "station.ceres-mining-one",
+              "commodity": "commodity.machinery",
+              "quantity": 4,
+              "payment": 1100,
+              "bonus": 200,
+              "delivered": {
+                "message": "The crew kept the berth. Nobody on nights has to buy their own coffee this month.",
+                "ending": "crew-first"
+              }
+            },
+            {
+              "id": "buyer-water",
+              "sender": "imani",
+              "name": "Buyers' water lot",
+              "origin": "station.ceres-mining-one",
+              "destination": "station.mars-arcadia-exchange",
+              "commodity": "commodity.water",
+              "quantity": 10,
+              "payment": 1000,
+              "bonus": 150,
+              "delivered": {
+                "message": "The buyers paid on arrival. Dax isn't speaking to either of us yet.",
+                "ending": "buyers-first"
+              }
+            }
+          ],
+          "declined": {
+            "message": "We split the berth by shift. Everyone is unhappy and everyone keeps working.",
+            "ending": "split-shift"
+          },
+          "missed": {
+            "message": "With no ship either way, the crew called a vote. The berth is closed until it's settled.",
+            "ending": "strike-vote"
+          }
+        }
+      ]
+    },
+    {
+      "id": "night-shift",
+      "title": "A year on nights",
+      "when": { "ending": { "campaign": "bigger-berth", "result": "crew-first" } },
+      "contacts": [
+        { "id": "dax", "name": "Dax Morrow", "role": "Dock chief, Ceres Mining One" }
+      ],
+      "steps": [
+        {
+          "id": "anniversary",
+          "sender": "dax",
+          "delayDays": 365,
+          "days": 180,
+          "message": "A year since you brought the seals. The crew took up a collection for a spare pump. Would you fetch it from Mars for us?",
+          "jobs": [
+            {
+              "id": "spare-pump",
+              "sender": "dax",
+              "name": "The crew's spare pump",
+              "origin": "station.mars-arcadia-exchange",
+              "destination": "station.ceres-mining-one",
+              "commodity": "commodity.machinery",
+              "quantity": 2,
+              "payment": 700,
+              "delivered": {
+                "message": "We hung your callsign over the pump room door. That's the most a dock crew can do for anyone.",
+                "ending": "remembered"
+              }
+            }
+          ],
+          "declined": {
+            "message": "No hard feelings. The collection will keep until someone's heading this way.",
+            "ending": "collection-kept"
+          },
+          "missed": {
+            "message": "The spare went to a Belt tender in the end. The crew still asks after you.",
+            "ending": "asked-after"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -89,7 +89,11 @@ public extension GameState {
             let source = pack.reference(for: arc)
             known.rehearsingCampaign = source
             var result = try base.testCampaign(arc, source: source, days: observeDays, catalog: known)
-            result.orders = try replayOrders(startInDays: startInDays, catalog: known) { state in
+            // Replay a personal campaign from a history without it, so an
+            // approved route reports the same thing whether or not it began.
+            var control = self
+            if known.campaignIsPersonal(source) { control.campaignHistory?.removeAll { $0.id == source.campaignKey } }
+            result.orders = try control.replayOrders(startInDays: startInDays, catalog: known) { state in
                 if !state.campaigns.contains(where: { $0.id == source.campaignKey }) {
                     try state.introduceCampaign(source, catalog: known)
                 }

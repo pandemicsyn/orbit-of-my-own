@@ -175,6 +175,23 @@ struct CampaignReview: View {
             terms.append(name + " " + award.reason.rawValue)
         }
         if arc.when?.ending != nil { terms.append("a specific ending in a previous story") }
+        if let trips = arc.when?.paidTrips { terms.append(trips == 1 ? "your first paid trip" : "\(trips) paid trips") }
+        if let hull = arc.when?.collected {
+            terms.append((catalog.hulls[.init(rawValue: hull)]?.displayName ?? hull) + " in your collection")
+        }
+        if let work = arc.when?.commission {
+            let sender = catalog.registry?.commission(.init(rawValue: work.id))?.sender ?? work.id
+            if let count = work.deliveries {
+                terms.append(count == 1 ? "a delivery for \(sender)" : "\(count) deliveries for \(sender)")
+            } else {
+                terms.append("\(sender) offering you work")
+            }
+        }
+        if let life = arc.when?.personal {
+            let title = catalog.personalStory(life.story)?.title ?? "your personal story"
+            terms.append("a specific outcome of \(title)")
+        }
+        if arc.when?.isPrivate == true { terms.append("checked privately on this Mac") }
         if let days = arc.steps.first?.delayDays, days > 0 { terms.append("\(days)d later") }
         return terms.joined(separator: " · ")
     }

@@ -354,7 +354,11 @@ extension GameState {
         if let registry = catalog.registry {
             // New stories may recognize past work. Deliver the introduction
             // once at the checkpoint, without replaying a sale or its reward.
+            let letters = copy.captain?.log.count
             copy.captain?.awardMilestones(at: currentTime, registry: registry)
+            // Only a letter first awarded here can open a commission that an
+            // installed pack waits for. Saved history was verified above.
+            if copy.captain?.log.count != letters { try copy.beginPersonalCampaigns(catalog: catalog) }
         }
         try copy.checkCaptain(catalog: catalog)
         try copy.checkFreightHistory()

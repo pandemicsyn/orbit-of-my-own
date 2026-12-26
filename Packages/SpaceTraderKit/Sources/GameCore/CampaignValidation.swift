@@ -7,6 +7,9 @@ extension OrbitDocument {
             throw ContentError("campaigns", "Use at most four campaigns and sixteen steps per pack.")
         }
         var earlier = [String: Set<String>]()
+        // Campaigns that depend on the captain's private career, directly or
+        // through an earlier ending in this pack. Bundled stories are exempt.
+        var personal = Set<String>()
         for (i, arc) in arcs.enumerated() {
             let root = "campaigns[\(i)]"
             try Self.identifier(arc.id, field: root + ".id")
@@ -28,6 +31,11 @@ extension OrbitDocument {
                 if let previous = gate.ending, earlier[previous.campaign]?.contains(previous.result) != true {
                     throw ContentError(root + ".when.ending", "Use an ending of an earlier campaign in this pack.")
                 }
+                try gate.checkCareer(in: catalog, field: root + ".when")
+                if gate.isPrivate || gate.ending.map({ personal.contains($0.campaign) }) == true { personal.insert(arc.id) }
+            }
+            if personal.contains(arc.id), !namespace.hasPrefix("orbit."), arc.changesIndustry {
+                throw ContentError(root + ".when", "A campaign that depends on private career progress cannot change an industrial site. Remove industry from its steps and outcomes.")
             }
             guard (1...8).contains(arc.contacts.count), Set(arc.contacts.map(\.id)).count == arc.contacts.count else {
                 throw ContentError(root + ".contacts", "Supply 1–8 distinct contacts.")
@@ -83,6 +91,35 @@ extension OrbitDocument {
                 }
             }
             earlier[arc.id] = endings
+        }
+    }
+}
+
+private extension Campaign.Trigger {
+    /// Check only the catalog. A captain's record is never consulted here,
+    /// so validation cannot reveal whether this career qualifies.
+    func checkCareer(in catalog: GameCatalog, field: String) throws {
+        if let count = paidTrips, !(1...10_000).contains(count) {
+            throw ContentError(field + ".paidTrips", "Choose 1–10000 paid trips.")
+        }
+        if let hull = collected, catalog.hulls[ShipHullID(rawValue: hull)] == nil {
+            throw ContentError(field + ".collected", "Unknown ship model. Use a hull ID from get_universe.")
+        }
+        if let terms = commission {
+            guard let job = catalog.registry?.commission(CaptainCommission(rawValue: terms.id)) else {
+                throw ContentError(field + ".commission.id", "Unknown private commission.")
+            }
+            if let count = terms.deliveries, !(1...job.limit).contains(count) {
+                throw ContentError(field + ".commission.deliveries", "Choose 1–\(job.limit) deliveries for this customer.")
+            }
+        }
+        if let life = personal {
+            guard let story = catalog.personalStory(life.story) else {
+                throw ContentError(field + ".personal.story", "Use family, watch or belt in a build that includes them.")
+            }
+            guard story.endings.contains(life.result) else {
+                throw ContentError(field + ".personal.result", "Use a named ending of that personal story.")
+            }
         }
     }
 }

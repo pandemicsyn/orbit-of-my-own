@@ -80,6 +80,13 @@ public extension GameState {
 }
 
 extension GameState {
+    /// Recheck introductions after a career fact changed outside a voyage
+    /// settlement or clock advance. Rehearsal catalogs carry no stories.
+    mutating func beginPersonalCampaigns(catalog: GameCatalog) throws {
+        guard !catalog.stories.isEmpty else { return }
+        try beginCampaigns(catalog: catalog)
+    }
+
     func qualifies(for arc: Campaign, namespace: String, catalog: GameCatalog) -> Bool {
         if let rule = arc.when {
             if let count = rule.deliveries, ledger.completedJobs < count { return false }
@@ -90,6 +97,22 @@ extension GameState {
             }) { return false }
             if let prior = rule.ending, !campaigns.contains(where: {
                 $0.source.namespace == namespace && $0.source.story == prior.campaign && $0.ending(in: catalog) == prior.result
+            }) { return false }
+            // Every fact below only grows: lifetime counters, the model book,
+            // the captain's log, completed work and settled endings.
+            if let count = rule.paidTrips, ledger.paidTrips < count { return false }
+            if let hull = rule.collected, !collectedModels(in: catalog).contains(.init(rawValue: hull)) { return false }
+            if let terms = rule.commission {
+                guard let captain, let job = catalog.registry?.commission(.init(rawValue: terms.id)) else { return false }
+                if let count = terms.deliveries {
+                    guard captain.completed(job.id) >= count else { return false }
+                } else if !captain.received(job.unlockedBy) {
+                    return false
+                }
+            }
+            if let life = rule.personal, !campaigns.contains(where: {
+                $0.source.namespace == Campaign.Trigger.personalNamespace && $0.source.story == life.story &&
+                    $0.ending(in: catalog) == life.result
             }) { return false }
         }
         return true

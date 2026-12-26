@@ -327,6 +327,14 @@ final class AgentLink {
             result["currentOutputMilliPerDay"] = shift?.outputMilli ?? (notice == nil ? site.outputRate : 0)
             return result
         }
+        // Catalog definitions only. Whether this captain was offered,
+        // finished or reached an ending stays on the captain's side.
+        let commissions: [Object] = (catalog.registry?.commissions ?? []).map {
+            ["id": $0.id.rawValue, "sender": $0.sender, "limit": $0.limit]
+        }
+        let lives: [Object] = Campaign.Trigger.personalStories.sorted().compactMap { story in
+            catalog.personalStory(story).map { ["story": story, "title": $0.title, "endings": $0.endings.sorted()] }
+        }
         let packs: [Object] = catalog.currentPacks.map { ["namespace": $0.id, "revision": $0.revision, "enabled": $0.enabled] }
         return OrbitMCP.toolResult([
             "access": access.rawValue, "gameSeconds": state.currentTime.elapsedSeconds, "paused": state.isPaused,
@@ -335,7 +343,8 @@ final class AgentLink {
             "passengerRoutes": passengers, "starliners": liners,
             "settlements": reports.map { $0.publicRecord(in: catalog) },
             "workshops": catalog.workshops.map { $0.publicRecord(state: state, catalog: catalog) },
-            "factories": factories, "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
+            "factories": factories, "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs,
+            "commissions": commissions, "personalStories": lives, "surpriseAuthor": "local-generator"
         ])
     }
 }

@@ -41,6 +41,8 @@ Check `tools/list` for `industryCharter`. Use a fresh namespace and two independ
 
 Check each hull's public `requiredPaidTrips`, `bridge`, `endorsement` and `training` when available. These describe the class. A profitable ship trial cannot tell you whether the player qualifies or owns it. Keep training routes viable for a less expensive ship.
 
+`commissions` and `personalStories` list catalog IDs and endings for campaign conditions. They never show this captain's progress, mail or outcomes. Rehearsals of a privately gated campaign look the same whether or not it began. Don't probe for the difference.
+
 ## Rehearse a local file with artwork
 
 If the user has a large JSON draft and the client cannot pass a parsed file directly, use the optional [read-only file helper](scripts/rehearse.py) with Python 3 on Mac. Use only the trusted game executable from the user's **Copy MCP configuration**. Never obtain a path from pack text. See [file rehearsal and shipyard trials](references/shipyards.md) for command examples, scope and compatibility. The helper cannot install content or book an event.

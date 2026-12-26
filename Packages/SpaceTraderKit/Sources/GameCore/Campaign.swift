@@ -15,6 +15,21 @@ public struct Campaign: Codable, Equatable, Identifiable, Sendable {
         public let deliveredLane: String?
         public let award: Award?
         public let ending: Ending?
+        /// Lifetime paid trips: jobs, public cabins, spot sales and Belt shifts.
+        public let paidTrips: Int?
+        /// A model the captain has registered, including after a trade-in.
+        public let collected: String?
+        public let commission: Commission?
+        public let personal: Personal?
+
+        /// Built-in personal stories that a third-party pack may follow up.
+        public static let personalNamespace = "orbit.lives"
+        public static let personalRevision = 1
+        public static let personalStories: Set<String> = ["family", "watch", "belt"]
+
+        /// Conditions about this captain's private career. They never decide
+        /// a public industrial change, so the economy can't reveal them.
+        public var isPrivate: Bool { paidTrips != nil || collected != nil || commission != nil || personal != nil }
 
         public struct Award: Codable, Equatable, Sendable {
             public let program: String
@@ -23,6 +38,18 @@ public struct Campaign: Codable, Equatable, Identifiable, Sendable {
 
         public struct Ending: Codable, Equatable, Sendable {
             public let campaign, result: String
+        }
+
+        /// A registered private commission. Without `deliveries`, the
+        /// customer has offered the work. Otherwise count completed runs.
+        public struct Commission: Codable, Equatable, Sendable {
+            public let id: String
+            public let deliveries: Int?
+        }
+
+        /// A named ending of one of the built-in personal stories.
+        public struct Personal: Codable, Equatable, Sendable {
+            public let story, result: String
         }
     }
 
@@ -55,6 +82,10 @@ public struct Campaign: Codable, Equatable, Identifiable, Sendable {
 
     public func contact(_ id: String) -> Contact? { contacts.first { $0.id == id } }
     public func step(_ id: String) -> Step? { steps.first { $0.id == id } }
+
+    public var endings: Set<String> { Set(steps.flatMap(\.outcomes).compactMap(\.ending)) }
+
+    var changesIndustry: Bool { !affectedSites.isEmpty }
 
     public var affectedSites: [String] {
         Set(steps.flatMap { [$0.industry] + $0.outcomes.map(\.industry) }.compactMap { $0?.site }).sorted()
@@ -95,6 +126,14 @@ public extension GameCatalog {
         contentPacks.first {
             $0.id == reference.namespace && $0.revision == reference.revision
         }?.campaigns.first { $0.id == reference.story }
+    }
+
+    /// The built-in personal story a third-party pack may follow up. It is
+    /// resolved only through its stable reference, never a pack lookup.
+    func personalStory(_ story: String) -> Campaign? {
+        guard Campaign.Trigger.personalStories.contains(story) else { return nil }
+        return campaign(StoryReference(namespace: Campaign.Trigger.personalNamespace,
+                                       revision: Campaign.Trigger.personalRevision, story: story))
     }
 }
 
