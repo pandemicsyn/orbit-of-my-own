@@ -23,18 +23,22 @@ enum LogCast {
     }
 
     /// The group a built-in correspondent belongs to: the official title of
-    /// the personal arc that names them.
-    static func circle(of contact: ContactID, catalog: GameCatalog) -> LogPerson.Circle {
-        guard let lives = catalog.lives,
-              let index = lives.campaigns.firstIndex(where: { $0.contact(contact.rawValue) != nil }) else {
+    /// the license's own personal arc when that arc names them. Anyone else,
+    /// and everyone for a license with no personal arc, writes from a port
+    /// or desk, never under the title of a story this captain cannot play.
+    static func circle(of contact: ContactID, catalog: GameCatalog, origin: CaptainOrigin?) -> LogPerson.Circle {
+        guard let origin, let lives = catalog.lives, let arc = lives.campaign(for: origin),
+              arc.contact(contact.rawValue) != nil,
+              let index = lives.campaigns.firstIndex(where: { $0.id == arc.id }) else {
             return .desks
         }
-        return .init(rank: index, title: lives.campaigns[index].title)
+        return .init(rank: index, title: arc.title)
     }
 
-    static func person(_ correspondent: Correspondent, catalog: GameCatalog) -> LogPerson {
+    static func person(_ correspondent: Correspondent, catalog: GameCatalog, origin: CaptainOrigin?) -> LogPerson {
         LogPerson(key: .builtIn(correspondent.id.rawValue), name: correspondent.name, role: correspondent.role,
-                  circle: circle(of: correspondent.id, catalog: catalog), portrait: correspondent.portrait.rawValue)
+                  circle: circle(of: correspondent.id, catalog: catalog, origin: origin),
+                  portrait: correspondent.portrait.rawValue)
     }
 
     static func person(_ relationship: BuilderRelationship, catalog: GameCatalog) -> LogPerson {
@@ -58,10 +62,13 @@ enum LogCast {
         if let yard = registry.builders.first(where: { $0.rungs.contains { $0.moment == moment } }) {
             return person(yard, catalog: catalog)
         }
-        if let who = record.correspondent(for: moment, catalog: catalog) { return person(who, catalog: catalog) }
+        let origin = record.license.origin
+        if let who = record.correspondent(for: moment, catalog: catalog) {
+            return person(who, catalog: catalog, origin: origin)
+        }
         guard let beat = registry.milestone(moment) else { return nil }
         if let who = Correspondent.cast.first(where: { $0.name == beat.message.from }) {
-            return person(who, catalog: catalog)
+            return person(who, catalog: catalog, origin: origin)
         }
         return beat.authorityAt.map { desk(beat.message.from, at: $0, catalog: catalog) }
     }
@@ -72,7 +79,8 @@ enum LogCast {
                        catalog: GameCatalog) -> LogPerson? {
         if let yard = builder(of: job.id, registry: registry) { return person(yard, catalog: catalog) }
         if let who = author(of: job.unlockedBy, record: record, registry: registry, catalog: catalog) { return who }
-        return Correspondent.cast.first { $0.name == job.sender }.map { person($0, catalog: catalog) }
+        return Correspondent.cast.first { $0.name == job.sender }
+            .map { person($0, catalog: catalog, origin: record.license.origin) }
     }
 
     static func builder(of commission: CaptainCommission, registry: MerchantRegistry) -> BuilderRelationship? {
@@ -81,14 +89,18 @@ enum LogCast {
 
     /// The card for one campaign contact. A built-in arc uses the game's
     /// own correspondent; a guest keeps its own name and pack, and never a
-    /// built-in portrait or badge.
+    /// built-in portrait or badge. Pass the captain's origin where the group
+    /// is shown; without one a built-in contact files under Ports and desks.
     static func person(_ contact: String, in arc: Campaign, source: StoryReference,
-                       catalog: GameCatalog) -> LogPerson {
+                       catalog: GameCatalog, origin: CaptainOrigin? = nil) -> LogPerson {
         let named = arc.contact(contact)
         if lives(source, in: catalog) != nil {
-            if let who = ContactID(rawValue: contact).correspondent { return person(who, catalog: catalog) }
+            if let who = ContactID(rawValue: contact).correspondent {
+                return person(who, catalog: catalog, origin: origin)
+            }
             return LogPerson(key: .builtIn(contact), name: named?.name ?? contact, role: named?.role ?? arc.title,
-                             circle: circle(of: ContactID(rawValue: contact), catalog: catalog), portrait: nil)
+                             circle: circle(of: ContactID(rawValue: contact), catalog: catalog, origin: origin),
+                             portrait: nil)
         }
         let pack = catalog.contentPacks.first { $0.id == source.namespace && $0.revision == source.revision }
         return LogPerson(key: .guest(namespace: source.namespace, story: source.story, contact: contact),
@@ -270,7 +282,8 @@ struct CaptainLogPeople {
             let personal = LogCast.trusted(run.source, in: catalog)
 
             func person(_ contact: String) -> LogPerson.Key {
-                enroll(LogCast.person(contact, in: arc, source: run.source, catalog: catalog))
+                enroll(LogCast.person(contact, in: arc, source: run.source, catalog: catalog,
+                                      origin: record.license.origin))
             }
 
             for visit in run.visits {
