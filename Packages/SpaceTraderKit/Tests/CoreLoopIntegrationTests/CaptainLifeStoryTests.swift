@@ -5,20 +5,14 @@ import GamePersistence
 import OrbitalMechanics
 import Testing
 
-/// Beta 26 personal storylines. The `orbit.` namespace belongs to the game,
-/// so the playable checks install the same document under a rehearsal name.
-/// If the game later bundles `orbit.lives`, disable that copy here so each
-/// captain still receives exactly one life.
-private let rehearsal = "rehearsal.lives"
+/// Beta 26 personal storylines, played from the edition the game bundles
+/// in `GameContent.newCareer.catalog`, behind the engine's own paid-trip gate.
 private let livesPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
-private func livesDocument(namespace: String? = nil) throws -> Data {
+/// The resource file as authored, to compare with the bundled edition.
+private func livesDocument() throws -> Data {
     let package = (0..<3).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
-    let data = try Data(contentsOf: package.appendingPathComponent("Sources/GameContent/Resources/CaptainLives.json"))
-    guard let namespace else { return data }
-    let text = String(decoding: data, as: UTF8.self)
-    #expect(text.components(separatedBy: "\"namespace\": \"orbit.lives\"").count == 2)
-    return Data(text.replacingOccurrences(of: "\"namespace\": \"orbit.lives\"", with: "\"namespace\": \"\(namespace)\"").utf8)
+    return try Data(contentsOf: package.appendingPathComponent("Sources/GameContent/Resources/CaptainLives.json"))
 }
 
 /// The fixed shape of one life: five letters, and the ending each settled
@@ -37,7 +31,7 @@ struct CaptainLifeStory: CustomTestStringConvertible, Sendable {
     static let all = [
         CaptainLifeStory(arc: "family", origin: .ownName, starter: "pipit",
              cast: ["dad": "Dad", "kit": "Kit", "rue": "Rue Park"],
-             steps: ["halfpenny", "kit-ticket", "tender", "one-galley", "buyback"], delays: [0, 480, 480, 1_095, 900],
+             steps: ["halfpenny", "kit-ticket", "tender", "one-galley", "buyback"], delays: [0, 480, 480, 1_095, 3_650],
              endings: ["kit-ticket.declined": "park-colors", "kit-ticket.missed": "short-handed",
                        "tender.declined": "parks-note", "tender.missed": "tramp-work",
                        "one-galley.declined": "two-chairs", "one-galley.missed": "held-the-slot",
@@ -45,7 +39,7 @@ struct CaptainLifeStory: CustomTestStringConvertible, Sendable {
                        "buyback.declined": "close-enough", "buyback.missed": "on-the-wall"]),
         CaptainLifeStory(arc: "watch", origin: .offWatch, starter: "petrel",
              cast: ["tamsin": "Tamsin", "del": "Del Ibarra", "ada": "Ada Suri"],
-             steps: ["aster", "terrace", "cruise", "four-bells", "mediator"], delays: [0, 450, 480, 1_095, 900],
+             steps: ["aster", "terrace", "cruise", "four-bells", "mediator"], delays: [0, 450, 480, 1_095, 3_285],
              endings: ["terrace.declined": "pear-crumble", "terrace.missed": "first-year",
                        "cruise.declined": "chief-of-the-boat", "cruise.missed": "half-built",
                        "four-bells.declined": "saving-the-chair", "four-bells.missed": "next-leave",
@@ -53,7 +47,7 @@ struct CaptainLifeStory: CustomTestStringConvertible, Sendable {
                        "mediator.declined": "next-season", "mediator.missed": "the-archive"]),
         CaptainLifeStory(arc: "belt", origin: .beltRat, starter: "cicada",
              cast: ["ren": "Ren Dlamini", "luz": "Luz Vega", "imani": "Imani Vale"],
-             steps: ["berth-window", "luz-season", "ren-season", "corvid", "strike"], delays: [0, 480, 480, 1_095, 900],
+             steps: ["berth-window", "luz-season", "ren-season", "corvid", "strike"], delays: [0, 480, 480, 1_095, 4_015],
              endings: ["luz-season.declined": "good-day", "luz-season.missed": "down-to-nine",
                        "ren-season.declined": "by-liner", "ren-season.missed": "turnaround",
                        "corvid.declined": "regular-money", "corvid.missed": "the-plate",
@@ -63,7 +57,7 @@ struct CaptainLifeStory: CustomTestStringConvertible, Sendable {
 }
 
 private extension OrderTestRun {
-    var life: CampaignRun? { state.campaigns.first { $0.source.namespace == rehearsal } }
+    var life: CampaignRun? { state.personalRuns.first }
 
     mutating func flyOrders(limit: Int = 400) throws {
         for _ in 0..<limit {
@@ -136,7 +130,9 @@ private extension OrderTestRun {
         throw CommandRejection(.unavailableRoute, "No empty route reaches \(port.rawValue).")
     }
 
-    /// Fly one personal job with whatever starter ship the origin received.
+    /// Fly one personal job with whatever starter ship the origin received,
+    /// on the best-value departure the freight desk offers. A route that stops
+    /// for changed terms while waiting is planned again, as a captain would.
     mutating func deliver(_ job: String, location: SourceLocation = #_sourceLocation) throws {
         let run = try #require(life, sourceLocation: location)
         let visit = try #require(run.active, sourceLocation: location)
@@ -144,15 +140,26 @@ private extension OrderTestRun {
         let index = try #require(step.jobs.firstIndex { $0.id == job }, sourceLocation: location)
         let offer = visit.offers[index]
         try reposition(to: offer.origin)
-        let desk = FreightDesk(state: state, catalog: catalog, planner: livesPlanner, destinations: [offer.destination])
-        let preview = try #require(desk.jobs.first { $0.id == offer.id }, "\(job) is not on the \(offer.origin.rawValue) desk",
-                                   sourceLocation: location)
-        let plan = try #require(preview.best, "\(job) has no flight", sourceLocation: location)
-        // Cargo, fuel and the flight from the pickup all come out of the posted pay.
-        #expect(plan.affordable && plan.forecast.net >= 150, "\(job) net \(plan.forecast.net)", sourceLocation: location)
+        // The ferry to the pickup is the captain's own cost, not the job's.
         let paid = state.player.credits
-        try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
-        try flyOrders()
+        for attempt in 0..<3 where life?.visits.first(where: { $0.id == visit.id })?.decision == nil {
+            try reposition(to: offer.origin)
+            let desk = FreightDesk(state: state, catalog: catalog, planner: livesPlanner, destinations: [offer.destination])
+            let preview = try #require(desk.jobs.first { $0.id == offer.id },
+                                       "\(job) is not on the \(offer.origin.rawValue) desk", sourceLocation: location)
+            let buying = preview.missing > 0 ? [offer.commodity: preview.missing] : [:]
+            let plans = preview.options.compactMap {
+                try? state.loadPlan(for: $0, buying: buying, offer: offer, catalog: catalog, planner: livesPlanner, spareCargo: .keep)
+            }.filter(\.affordable)
+            // The best-value departure, which may wait for a cheaper window.
+            let plan = try #require(plans.max { $0.forecast.net < $1.forecast.net }, "\(job) has no flight", sourceLocation: location)
+            if attempt == 0 {
+                // Cargo, fuel and the flight from the pickup all come out of the posted pay.
+                #expect(plan.forecast.net >= 150, "\(job) net \(plan.forecast.net)", sourceLocation: location)
+            }
+            try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
+            try flyOrders()
+        }
         let decision = try #require(life?.visits.first { $0.id == visit.id }?.decision, sourceLocation: location)
         #expect(decision.reason == .delivered && decision.job == job, sourceLocation: location)
         #expect(state.player.credits > paid, "\(job) lost money", sourceLocation: location)
@@ -196,36 +203,42 @@ private extension OrderTestRun {
 
 private func begin(_ life: CaptainLifeStory, seed: UInt64 = 31) throws -> OrderTestRun {
     var run = try OrderTestRun(origin: life.origin, seed: seed)
-    run.catalog = try run.catalog.installingContent(livesDocument(namespace: rehearsal))
+    #expect(run.catalog.lives != nil, "The new-career catalog carries the personal edition")
     #expect(run.state.player.boardedShip?.hull.rawValue == "hull." + life.starter)
-    // Engines may gate the opening letter on later play. Keep earning until it arrives.
+    // The engine holds the first letter until enough paid trips. Keep earning until it arrives.
     for _ in 0..<12 where run.life?.active == nil { try run.flyPublicJob() }
     let opened = try #require(run.life?.active)
-    #expect(run.life?.source.story == life.arc && opened.id == life.steps[0])
+    #expect(run.state.ledger.paidTrips >= CaptainLives.paidTripsBeforeMail)
+    #expect(run.life?.source == StoryReference(namespace: CaptainLives.namespace, revision: CaptainLives.revision, story: life.arc))
+    #expect(opened.id == life.steps[0])
     #expect(opened.openedAt == run.life?.eligibleAt, "The opening letter has no delay of its own")
-    #expect(run.state.campaigns.filter { $0.source.namespace == rehearsal }.count == 1)
+    #expect(run.state.personalRuns.count == 1)
     return run
 }
 
 struct CaptainLifeStoryTests {
     @Test func theBundledDocumentValidatesAsThreeOriginLives() throws {
         let catalog = GameContent.newCareer.catalog
-        let pin = try ContentPin(livesDocument())
-        #expect(pin.id == "orbit.lives" && pin.revision == 1 && pin.document.stories.isEmpty)
-        try pin.document.validateCampaigns(in: catalog)
-        // The rehearsal copy goes through the complete installation path.
-        let installed = try catalog.installingContent(livesDocument(namespace: rehearsal))
-        #expect(installed.contentPacks.first { $0.id == rehearsal }?.campaigns.map(\.id) == ["family", "watch", "belt"])
+        let lives = try #require(catalog.lives)
+        let authored = try ContentPin(livesDocument())
+        #expect(authored.id == CaptainLives.namespace && authored.revision == CaptainLives.revision)
+        #expect(authored.document.stories.isEmpty && lives.checksum == authored.checksum)
+        try lives.pin.document.validateCampaigns(in: catalog)
+        // Each arc opens on its origin alone. The engine adds the paid-trip gate,
+        // so the authored condition holds nothing else. Checked by key, since
+        // the condition type is still growing.
+        let raw = try #require(JSONSerialization.jsonObject(with: livesDocument()) as? [String: Any])
+        let gates = try #require(raw["campaigns"] as? [[String: Any]]).map { ($0["when"] as? [String: Any]).map { Set($0.keys) } }
+        #expect(gates == Array(repeating: ["origin"], count: 3))
 
         var endings = Set<String>(), steps = Set<String>(), jobs = Set<String>()
         let ports = ["mercury-helios-forge": "Mercury", "venus-aerostat-exchange": "Venus", "earth-luna-gateway": "Earth-Luna",
                      "mars-arcadia-exchange": "Mars", "ceres-mining-one": "Ceres", "vesta-quiet-works": "Vesta"]
             .reduce(into: [String: String]()) { $0["station." + $1.key] = $1.value }
-        for (arc, life) in zip(pin.campaigns, CaptainLifeStory.all) {
+        #expect(lives.campaigns.map(\.id) == CaptainLifeStory.all.map(\.arc))
+        for (arc, life) in zip(lives.campaigns, CaptainLifeStory.all) {
             #expect(arc.id == life.arc)
-            // The engine, not this document, decides how much play comes first.
-            // `begin` keeps earning so the playable checks survive that gate.
-            #expect(arc.when == .init(deliveries: nil, origin: life.origin, deliveredLane: nil, award: nil, ending: nil))
+            #expect(arc.when?.origin == life.origin && lives.campaign(for: life.origin) == arc)
             #expect(Dictionary(uniqueKeysWithValues: arc.contacts.map { ($0.id, $0.name) }) == life.cast)
             #expect(arc.steps.map(\.id) == life.steps)
             #expect(arc.steps.map { $0.delayDays ?? 0 } == life.delays)
@@ -273,18 +286,18 @@ struct CaptainLifeStoryTests {
     }
 
     @Test func onlyTheMatchingOriginReceivesALife() throws {
-        let catalog = try GameContent.newCareer.catalog.installingContent(livesDocument(namespace: rehearsal))
-        let arcs = try #require(catalog.contentPacks.first { $0.id == rehearsal }?.campaigns)
-        for origin in CaptainOrigin.allCases {
-            var run = try OrderTestRun(origin: origin)
-            run.catalog = catalog
-            // As much play as `begin` allows, so a later engine gate can't make this pass vacuously.
+        let catalog = GameContent.newCareer.catalog
+        let lives = try #require(catalog.lives)
+        for origin in CaptainOrigin.allCases where !CaptainLifeStory.all.contains(where: { $0.origin == origin }) {
+            #expect(lives.campaign(for: origin) == nil, "\(origin) keeps its earlier career without a life")
+        }
+        for life in CaptainLifeStory.all {
+            var run = try OrderTestRun(origin: life.origin)
             for _ in 0..<12 where run.life == nil { try run.flyPublicJob() }
-            let owner = CaptainLifeStory.all.first { $0.origin == origin }
-            #expect(run.life?.source.story == owner?.arc, "\(origin)")
-            for arc in arcs {
-                #expect(run.state.qualifies(for: arc, namespace: rehearsal, catalog: run.catalog) == (arc.id == owner?.arc),
-                        "\(origin) and \(arc.id)")
+            #expect(run.state.personalRuns.map(\.source.story) == [life.arc])
+            for arc in lives.campaigns {
+                #expect(run.state.qualifies(for: arc, namespace: CaptainLives.namespace, catalog: catalog) == (arc.id == life.arc),
+                        "\(life.origin) and \(arc.id)")
             }
         }
     }

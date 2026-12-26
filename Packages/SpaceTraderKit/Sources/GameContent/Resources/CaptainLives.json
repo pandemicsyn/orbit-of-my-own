@@ -48,7 +48,7 @@
               "id": "kits-invoice", "sender": "kit", "name": "Kit’s first brokered load",
               "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
               "commodity": "commodity.mail", "quantity": 8, "payment": 1300, "bonus": 200,
-              "delivered": { "message": "Paid in full, in my name. Dad framed it and hung it beside yours, an inch lower, and said that was just where the nail was. I have two more clients and a desk across the floor from Rue Park. She’s started saying good morning. I don’t trust it.", "next": "buyback" }
+              "delivered": { "message": "Paid in full, in my name. Dad framed it and hung it in the galley where he can see it from his chair, and said that was just where the nail was. I have two more clients and a desk across the floor from Rue Park. She’s started saying good morning. I don’t trust it.", "next": "buyback" }
             },
             {
               "id": "overdue-water", "sender": "dad", "name": "Halfpenny’s overdue canteen water",
@@ -87,7 +87,7 @@
           "id": "one-galley",
           "sender": "dad",
           "delayDays": 1095,
-          "message": "Three years on Tuesday with your sister. We’ve worn a groove in the galley floor between the two chairs. I’m writing because you and I never flew a load together, and I’m old enough now to count things like that. A Mars canteen has taken our water since before you were born. Eight Water from Ceres to Mars, my name on the bill of lading, yours on the invoice. Rue Park will also tell you she pays better for Halfpenny’s old run, eight Water from Ceres to Vesta. She does. Or say no. I always understood, eventually.",
+          "message": "Three years on Tuesday with your sister. We’ve worn a groove in the galley floor between the two chairs. I’m writing because I’d like your name and mine on the same bill of lading once, and I’m old enough now to count things like that. A Mars canteen has taken our water since before you were born. Eight Water from Ceres to Mars, my name on the bill of lading, yours on the invoice. Rue Park will also tell you she pays better for Halfpenny’s old run, eight Water from Ceres to Vesta. She does. Or say no. I always understood, eventually.",
           "days": 600,
           "jobs": [
             {
@@ -109,25 +109,25 @@
         {
           "id": "buyback",
           "sender": "rue",
-          "delayDays": 900,
-          "message": "Your family won’t ask you, so I am. The Ceres crane strike has had forty boats in the queue since the spring, mine and theirs among them, and Park Haulage can’t carry the wait. I’m selling. Your family’s old boat is the first I’ll sell and the last I want going to a stranger. Carry ten Mail Pods of stranded parcels from Ceres to Vesta for them, hand-loaded while the cranes are out, and I’ll count the run against her price. Or carry eight Water from Ceres to Mars for me and I make payroll and keep my fleet. Whichever lands first decides it. If nobody comes, she goes to a Callisto outfit.",
+          "delayDays": 3650,
+          "message": "More than ten years since your family’s old boat came to Park Haulage. I’ve kept her flying and gone grey on the dispatch floor doing it. Now a brake let go on Corvid Ice’s number four crane, the crew on their lease has walked out, and every Park contract loads at that berth. The public docks are fine. My boats aren’t. I’m selling. Carry ten Mail Pods of stranded parcels from Ceres to Vesta for your family and I’ll count the run against her price. Or carry eight Water from Ceres to Mars and I make payroll. First one in decides it. If nobody comes, she goes to a Callisto outfit.",
           "days": 720,
           "jobs": [
             {
               "id": "deposit-run", "sender": "dad", "name": "Stranded parcels for the buyback",
               "origin": "station.ceres-mining-one", "destination": "station.vesta-quiet-works",
               "commodity": "commodity.mail", "quantity": 10, "payment": 1400, "bonus": 220,
-              "delivered": { "message": "She’s coming home. I flew in to sign for her myself, and Rue handed over the keys along with the old galley kettle, which she couldn’t bring herself to throw out. Two boats again. Your sister wants to skipper her. We are discussing it loudly. Come and see us.", "ending": "both-boats" }
+              "delivered": { "message": "She’s coming home. I flew in to sign for her, slower up the gangway than I was ten years ago, and Rue handed over the keys with the old galley kettle, which she couldn’t bring herself to throw out. Two boats again. Your sister wants to skipper her. We are discussing it loudly. Come and see us.", "ending": "both-boats" }
             },
             {
               "id": "payroll-run", "sender": "rue", "name": "Park Haulage payroll water",
               "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
               "commodity": "commodity.water", "quantity": 8, "payment": 1050, "bonus": 160,
-              "delivered": { "message": "Payroll’s made and I’m keeping the fleet, your family’s old boat included. Your father sent word that I owed you. I said I know. Then I offered him a share in the Vesta run, from wherever he likes to work, and he didn’t say no. Twenty years. I’ll take it.", "ending": "park-and-family" }
+              "delivered": { "message": "Payroll’s made and I’m keeping the fleet, your family’s old boat included. Your father sent word that I owed you. I said I know. Then I offered him a share in the Vesta run, from wherever he likes to work these days, and he didn’t say no. Thirty years of rivalry. I’ll take the truce.", "ending": "park-and-family" }
             }
           ],
-          "declined": { "message": "Your call, and a fair one. I found a Vesta buyer who’ll keep her on Belt runs and lets the old crew visit. It isn’t home, but it’s close enough to wave at.", "ending": "close-enough" },
-          "missed": { "message": "The strike ended not long after I sold. A Callisto outfit has her now, new name, new paint. Your father asked me for her old nameboard. I hear it hangs on your family’s galley wall, next to your first invoice. Some things you keep.", "ending": "on-the-wall" }
+          "declined": { "message": "Your call, and a fair one. I found a Vesta buyer who keeps her on Belt runs and lets the old crew visit. It isn’t home, but it’s close enough to wave at.", "ending": "close-enough" },
+          "missed": { "message": "Corvid settled with its crane crew not long after I sold, of course. A Callisto outfit has her now, new name, new paint. Your father asked me for her old nameboard. I hear it hangs on your family’s galley wall, over the kettle. Some things you keep.", "ending": "on-the-wall" }
         }
       ]
     },
@@ -173,13 +173,13 @@
             {
               "id": "helios-pears", "sender": "tamsin", "name": "First crop for the Helios canteens",
               "origin": "station.venus-aerostat-exchange", "destination": "station.mercury-helios-forge",
-              "commodity": "commodity.food", "quantity": 5, "payment": 1250, "bonus": 200,
+              "commodity": "commodity.food", "quantity": 5, "payment": 1280, "bonus": 300,
               "delivered": { "message": "The foundry canteens took every crate and asked for the next crop by name. Lease paid for the year. Del pretended to be disappointed for about a minute. I have a business card now. It says “orchard.” I don’t know what to do with my hands.", "next": "mediator" }
             },
             {
               "id": "sickbay-pears", "sender": "del", "name": "First crop for the Aster’s sickbay",
               "origin": "station.venus-aerostat-exchange", "destination": "station.mercury-helios-forge",
-              "commodity": "commodity.food", "quantity": 5, "payment": 1200, "bonus": 200,
+              "commodity": "commodity.food", "quantity": 5, "payment": 1280, "bonus": 240,
               "delivered": { "message": "Five crates went aboard the Aster, and Ada tells me the sickbay smelled like a garden for a week. Then her crew took up a collection without telling her, and it covers our lease. Promise kept, in both directions. Tamsin cried, briefly, and denies it.", "next": "mediator" }
             }
           ],
@@ -219,7 +219,7 @@
             {
               "id": "watch-supper", "sender": "del", "name": "Pears for the watch supper",
               "origin": "station.venus-aerostat-exchange", "destination": "station.mercury-helios-forge",
-              "commodity": "commodity.food", "quantity": 5, "payment": 1200, "bonus": 200,
+              "commodity": "commodity.food", "quantity": 5, "payment": 1280, "bonus": 260,
               "delivered": { "message": "Seven of the old watch at one table, and your chair, with a pear on it. Ada told the fire drill story wrong on purpose so I could correct her. Nobody mentioned the next cruise until dessert, which for us is restraint.", "next": "mediator" }
             },
             {
@@ -235,25 +235,25 @@
         {
           "id": "mediator",
           "sender": "tamsin",
-          "delayDays": 900,
-          "message": "Seen the news from Ceres? The crane strike is into its second season. A brake let go on number four and put a Corvid Ice hauler in the clinic, and both sides blame each other. They asked Del Ibarra to mediate. He stitched their hands at the Ceres clinic for years before the Navy. He went ahead by liner, but his scanner boards are on Venus: three Microchips from Venus to Ceres. The Aster has orders to hold the berths open and is short six Propellant Cells from Mars to Ceres. The first load in shapes it. Leave it and the strike runs its course.",
+          "delayDays": 3285,
+          "message": "Nearly a decade since any of us asked you for anything. I’m grey at the temples; Del calls it distinguished. News from Ceres: a brake let go on Corvid Ice’s number four crane, on their own lease, and put a hauler in the clinic. The crew walked out and Corvid blames the operator. Both sides trust Del from his old Ceres clinic. His scanner boards are on Venus: three Microchips from Venus to Ceres. The Aster’s cells came through Corvid’s berth, so Ada needs six Propellant Cells from Mars to Ceres to sail on time. First one in shapes it. Leave it and they settle it alone.",
           "days": 720,
           "jobs": [
             {
               "id": "scanner-boards", "sender": "del", "name": "Del’s scanner boards",
               "origin": "station.venus-aerostat-exchange", "destination": "station.ceres-mining-one",
               "commodity": "commodity.chips", "quantity": 3, "payment": 2050, "bonus": 320,
-              "delivered": { "message": "The scan showed a failed brake, not a careless operator. Both sides read it in the same room. The cranes started again before the next liner left. Ada never had to clear a berth. I went back to my terrace and slept for two days.", "ending": "same-room" }
+              "delivered": { "message": "The scan showed a failed brake, not a careless operator. Corvid read it in the same room as the crane crew and signed a maintenance clause by morning. Number four was running before the next liner left. I’m slower on the stairs than I used to be, and I slept for two days after.", "ending": "same-room" }
             },
             {
               "id": "aster-cells", "sender": "ada", "name": "Propellant cells for the Aster",
               "origin": "station.mars-arcadia-exchange", "destination": "station.ceres-mining-one",
               "commodity": "commodity.fuel", "quantity": 6, "payment": 900, "bonus": 140,
-              "delivered": { "message": "Aster held station off Ceres with her boarding crews in their bunks. The berths stayed open. Nobody was boarded and nobody was grateful. The strike settled on worse terms than it should have. I keep my promises. I didn’t enjoy this one. — A. Suri", "ending": "station-kept" }
+              "delivered": { "message": "The Aster sailed on time on your cells. With the Navy contract safe, Corvid held out another season and settled with its crane crew on worse terms than it should have. This is my last cruise before they give me a desk. I keep my promises. I didn’t enjoy this one. — A. Suri", "ending": "station-kept" }
             }
           ],
-          "declined": { "message": "Your call. It’s their strike, not ours. It ran into the next season. Del went back to Venus thinner and said the Ceres coffee was worse than the terrace’s. That’s how I knew it was bad.", "ending": "next-season" },
-          "missed": { "message": "The strike outlasted everyone’s patience. It settled the way strikes do, with nobody quite sure who won. Del wrote it up for the Ceres clinic archive. I read it last week and could smell the dock coffee.", "ending": "the-archive" }
+          "declined": { "message": "Your call. It’s their dispute, not ours. It ran into the next season. Del went home to Venus thinner and wrote that Corvid’s canteen coffee was worse than the terrace’s. That’s how I knew it was bad.", "ending": "next-season" },
+          "missed": { "message": "Corvid and its crane crew settled it the way these things go, with nobody quite sure who won. Del wrote the case up for the Ceres clinic archive. I read it last week and could smell the dock coffee.", "ending": "the-archive" }
         }
       ]
     },
@@ -361,25 +361,25 @@
         {
           "id": "strike",
           "sender": "ren",
-          "delayDays": 900,
-          "message": "We’re out. A brake let go on number four and put a Corvid hauler in the clinic, so crane crews and haulers at every Ceres berth stay out until Corvid caps turnaround. The picket is on half rations. Eight Food from Earth-Luna to Ceres keeps it fed through the next window. Imani asked a different favor: she can clear one hold through the picket, and a Mars clinic is waiting on twelve Water from Ceres. I agreed to that through my teeth. The first load in decides which way this goes. If neither comes, we go back on Corvid’s terms.",
+          "delayDays": 4015,
+          "message": "Eleven years since any of us leaned on you. I’ve got a granddaughter and a bad knee, and I still can’t leave a crane deck alone. Number four has been Corvid Ice’s since they took that lease. Its brake let go and put a hauler in the clinic, and Corvid’s crew walked off until Corvid caps turnaround. The public berths are working; this is Corvid’s yard and customers. Eight Food from Earth-Luna to Ceres keeps our picket fed. Imani can load a Mars clinic’s order at the public berth instead: twelve Water from Ceres to Mars. First load in decides it. If neither comes, we go back on Corvid’s terms.",
           "days": 720,
           "jobs": [
             {
               "id": "picket-food", "sender": "ren", "name": "Food for the picket line",
               "origin": "station.earth-luna-gateway", "destination": "station.ceres-mining-one",
               "commodity": "commodity.food", "quantity": 8, "payment": 1450, "bonus": 300,
-              "delivered": { "message": "We held through the window and Corvid blinked first. Turnaround is capped in the contract, in writing, with my signature under Imani’s. Every gang and hauler who walked out walked back in. That’s the whole job. It always was.", "ending": "walked-back-in" }
+              "delivered": { "message": "We held, and Corvid blinked first. Turnaround on number four is capped in the contract, in writing, with my signature on it and Imani’s as witness. Every hand who walked off that lease walked back on. That’s the whole job. It always was.", "ending": "walked-back-in" }
             },
             {
               "id": "clinic-water", "sender": "imani", "name": "Clinic water through the picket",
               "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
               "commodity": "commodity.water", "quantity": 12, "payment": 1050, "bonus": 160,
-              "delivered": { "message": "The clinic got its water and the picket opened around you, which I didn’t know a picket could do. The strike settled before the season turned, on split terms. Ren and I still argue about whether it was enough. Monthly, over lunch.", "ending": "split-terms" }
+              "delivered": { "message": "The clinic got its water from my berth, and Ren’s picket waved you past, which I didn’t know a picket could do. Corvid settled before the season turned, on split terms. Ren and I still argue about whether it was enough. Monthly, over lunch. These days he brings a cushion for the knee.", "ending": "split-terms" }
             }
           ],
-          "declined": { "message": "You’ve got a living too. We broke before the season turned. Half the crews went back and half went to Vesta. Corvid filled the empty berths with contract haulers. I’m still on the deck. I’m still counting.", "ending": "season-turned" },
-          "missed": { "message": "The strike ended before you answered, on Corvid’s terms, mostly. I’m still on the crane deck, still organizing, still polite to Imani in the canteen. Ask anyone at Ceres about that season. They’ll tell you where they were.", "ending": "that-season" }
+          "declined": { "message": "You’ve got a living too. We broke before the season turned. Half the crew went back and half went to Vesta. Corvid filled number four with contract hands. I’m still on the deck. I’m still counting.", "ending": "season-turned" },
+          "missed": { "message": "Corvid’s lease went back to work before you answered, on Corvid’s terms, mostly. I’m still on the crane deck, still organizing, still polite to Imani in the canteen. Ask anyone on number four about that season. They’ll tell you where they were.", "ending": "that-season" }
         }
       ]
     }
