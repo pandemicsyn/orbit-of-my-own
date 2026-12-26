@@ -63,7 +63,9 @@ struct CaptainLogTests {
     /// An Under My Own Name career after its sixth paid trip: the signed
     /// first dispatch, then spot trades between Ceres and Mars. The family
     /// arc of the game's own correspondence is open and unread.
-    private func lives(guest: Data? = nil) throws -> GameStore {
+    /// An Own Name career on a fixed clock whose family letter is open.
+    /// AgentLinkTests reads it as a captain with private story progress.
+    func lives(guest: Data? = nil) throws -> GameStore {
         let base = GameStore(scenario: GameContent.newCareer, repository: nil, clock: LogClock(),
                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
         let registry = try #require(base.catalog.registry)
@@ -247,14 +249,16 @@ struct CaptainLogTests {
         // The deadline passes with the log open on another desk: the reply
         // lights the Mail key and waits there unread until Mail shows it.
         let root = try #require(window.contentView)
-        try #require(element("captain.tab.standing", in: root)).map { perform($0, "accessibilityPerformPress") }
+        let standingTab = try #require(element("captain.tab.standing", in: root))
+        perform(standingTab, "accessibilityPerformPress")
         settle(root)
         try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: visit.deadline.elapsedSeconds + 86_400))).wasAccepted)
         settle(root)
         let after = try #require(store.state.personalRun("family"))
         try #require(after.visits.first { $0.id == visit.id }?.decision?.reason == .missed)
         #expect(store.state.captain?.hasMail == true, "A reply on another desk stays unread")
-        try #require(element("captain.tab.mail", in: root)).map { perform($0, "accessibilityPerformPress") }
+        let mailTab = try #require(element("captain.tab.mail", in: root))
+        perform(mailTab, "accessibilityPerformPress")
         settle(root)
         #expect(store.state.captain?.hasMail == false, "Showing Mail reads it")
         let history = try #require(element("captain.history.\(family.id)/\(visit.id)", in: root))
