@@ -221,15 +221,20 @@ struct ConsoleControlTests {
                 let other = try #require(find(id, in: host).flatMap { read($0, "accessibilityFrame") as? NSRect })
                 #expect(frame.minY >= other.maxY, "The jump sits above \(id) at \(size): \(frame) vs \(other)")
             }
+            let before = try #require(find("license.dispatch", in: host).flatMap { read($0, "accessibilityFrame") as? NSRect })
+            if size.width >= 1_000 && size.height <= 800 {
+                #expect(!scroll.contains(before), "The dispatch starts below the fold at \(size): \(before) in \(scroll)")
+            }
             perform(jump, "accessibilityPerformPress")
             settle {
                 find("license.dispatch", in: host).flatMap { read($0, "accessibilityFrame") as? NSRect }
                     .map(scroll.contains) == true
             }
             let dispatch = try #require(find("license.dispatch", in: host).flatMap { read($0, "accessibilityFrame") as? NSRect })
-            #expect(scroll.contains(dispatch), "The jump brings the first dispatch into view at \(size): \(dispatch) in \(scroll)")
+            #expect(scroll.contains(dispatch) && dispatch.minY > before.minY,
+                    "The jump scrolls the first dispatch into view at \(size): \(before) → \(dispatch) in \(scroll)")
             settle { find("license.viewDispatch", in: host) == nil }
-            #expect(find("license.viewDispatch", in: host) == nil, "At the end, the header reads Choose one again")
+            #expect(find("license.viewDispatch", in: host) == nil, "At the end, the jump is withdrawn")
         }
         #expect(store.state == state && store.needsLicense, "Previewing the opening jobs signs nothing")
     }

@@ -20,6 +20,8 @@ struct CaptainRegistry: View {
     @FocusState private var focus: Field?
     @FocusState private var lifeFocus: CaptainOrigin?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Lands VoiceOver on the first dispatch after the header jump, whose key goes away at the end.
+    @AccessibilityFocusState private var dispatchFocus: Bool
 
     /// Shared by the portrait picker and the short-window fit above it.
     private static let pickerSpacing: CGFloat = 13
@@ -129,6 +131,7 @@ struct CaptainRegistry: View {
                                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
                                         reader.scrollTo(Self.paperworkEnd, anchor: .bottom)
                                     }
+                                    dispatchFocus = true
                                 } : nil
                                 lives(width: width, inset: inset, short: short, more: more)
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { livesHeight = $0 }
@@ -372,7 +375,8 @@ struct CaptainRegistry: View {
                     InstrumentLabel("Three lives at Ceres")
                     Rectangle().fill(PortPalette.seam).frame(height: 1)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(more == nil ? "Three lives at Ceres, Choose one" : "Three lives at Ceres")
                 .accessibilityAddTraits(.isHeader)
                 // The row keeps the height of "Choose one" either way, so the
                 // jump never pushes the portrait keys toward the footer.
@@ -381,7 +385,7 @@ struct CaptainRegistry: View {
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(PortPalette.secondaryInk)
                         .opacity(more == nil ? 1 : 0)
-                        .accessibilityHidden(more != nil)
+                        .accessibilityHidden(true)
                     if let more {
                         Button(action: more) {
                             HStack(spacing: 5) {
@@ -391,14 +395,14 @@ struct CaptainRegistry: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(PortPalette.keyLight)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .overlay { ClippedPlate(cut: 4).stroke(PortPalette.brass.opacity(0.7)) }
+                            .overlay { ClippedPlate(cut: 5).stroke(PortPalette.brass.opacity(0.7)) }
                         }
                         .buttonStyle(.console)
                         .padding(.vertical, -3)
                         .fixedSize()
                         .accessibilityLabel("View first dispatch")
                         .accessibilityIdentifier("license.viewDispatch")
-                        .consoleHelp("Scroll down to the story, who will write and the first dispatch.")
+                        .consoleHelp("Scroll to the story, who will write to you, and the first dispatch.")
                         .transition(.opacity)
                     }
                 }
@@ -546,6 +550,7 @@ struct CaptainRegistry: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("license.dispatch")
+                .accessibilityFocused($dispatchFocus)
             }
         }
     }
