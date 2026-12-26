@@ -62,6 +62,7 @@ private extension OrderTestRun {
     mutating func flyOrders(limit: Int = 400) throws {
         for _ in 0..<limit {
             guard state.orders.active != nil, let step = state.schedule.nextBoundary else {
+                if state.orders.active != nil { Issue.record("The orders stalled with nothing scheduled.") }
                 // A finished route pauses for the captain's handoff.
                 if state.isPaused { try send(.setPaused(false)) }
                 return
@@ -139,11 +140,12 @@ private extension OrderTestRun {
         let step = try #require(catalog.campaign(run.source)?.step(visit.id), sourceLocation: location)
         let index = try #require(step.jobs.firstIndex { $0.id == job }, sourceLocation: location)
         let offer = visit.offers[index]
-        try reposition(to: offer.origin)
-        // The ferry to the pickup is the captain's own cost, not the job's.
-        let paid = state.player.credits
+        // Ferries to the pickup are the captain's own cost, not the job's.
+        var paid = state.player.credits
         for attempt in 0..<3 where life?.visits.first(where: { $0.id == visit.id })?.decision == nil {
+            let ferry = state.player.credits
             try reposition(to: offer.origin)
+            paid -= ferry - state.player.credits
             let desk = FreightDesk(state: state, catalog: catalog, planner: livesPlanner, destinations: [offer.destination])
             let preview = try #require(desk.jobs.first { $0.id == offer.id },
                                        "\(job) is not on the \(offer.origin.rawValue) desk", sourceLocation: location)
@@ -259,14 +261,22 @@ struct CaptainLifeStoryTests {
                                  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"]
                     let item = try #require(catalog.commodities[CommodityID(rawValue: job.commodity)]?.displayName)
                     let letter = step.message.lowercased()
-                    #expect(letter.contains("\(words[job.quantity]) \(item.lowercased())"), "\(step.id) must name \(job.quantity) \(item)")
-                    for port in [job.origin, job.destination] {
-                        let name = try #require(ports[port])
-                        #expect(letter.contains(name.lowercased()), "\(step.id) must name \(name) for \(job.id)")
-                    }
+                    let load = try #require(letter.range(of: "\(words[job.quantity]) \(item.lowercased())"),
+                                            "\(step.id) must name \(job.quantity) \(item)")
+                    let origin = try #require(ports[job.origin]).lowercased()
+                    let destination = try #require(ports[job.destination])
+                    #expect(letter[load.upperBound...].contains("from \(origin)"), "\(job.id) must load from \(origin)")
+                    #expect(letter.contains(destination.lowercased()), "\(step.id) must name \(destination) for \(job.id)")
                 }
                 let letters = step.outcomes.map(\.message)
                 #expect(Set(letters).count == letters.count)
+                // No letter may assume an optional milestone, or turn a dispute
+                // at one company's berth into station news.
+                for text in [step.message] + letters {
+                    for phrase in ["first invoice", "postcard", "station-wide", "every berth", "the wire", "whole station"] {
+                        #expect(!text.lowercased().contains(phrase), "\(step.id) says \(phrase)")
+                    }
+                }
                 for (key, outcome) in zip(step.jobs.map(\.id) + ["declined", "missed"], step.outcomes) {
                     if let ending = outcome.ending {
                         #expect(endings.insert(ending).inserted, "\(ending) repeats")

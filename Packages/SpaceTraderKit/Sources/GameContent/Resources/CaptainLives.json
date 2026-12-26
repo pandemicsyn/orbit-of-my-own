@@ -87,7 +87,7 @@
           "id": "one-galley",
           "sender": "dad",
           "delayDays": 1095,
-          "message": "Three years on Tuesday with your sister. We’ve worn a groove in the galley floor between the two chairs. I’m writing because I’d like your name and mine on the same bill of lading once, and I’m old enough now to count things like that. A Mars canteen has taken our water since before you were born. Eight Water from Ceres to Mars, my name on the bill of lading, yours on the invoice. Rue Park will also tell you she pays better for Halfpenny’s old run, eight Water from Ceres to Vesta. She does. Or say no. I always understood, eventually.",
+          "message": "Three years on Tuesday with your sister. We’ve worn a groove in the galley floor between the two chairs. I’d like you to carry our oldest customer once, while I’m still the one signing for it. I’m old enough now to count things like that. A Mars canteen has taken our water since before you were born. Eight Water from Ceres to Mars, my signature on the bill of lading, your name on the invoice. Rue Park will also tell you she pays better for Halfpenny’s old run, eight Water from Ceres to Vesta. She does. Or say no. I always understood, eventually.",
           "days": 600,
           "jobs": [
             {
@@ -213,7 +213,7 @@
           "id": "four-bells",
           "sender": "del",
           "delayDays": 1095,
-          "message": "Three years since the old watch nearly came ashore. The terrace is finished. Tamsin is still in, chief of the boat now, and on every leave she stands at my rail like she’s counting hours. Commander Suri has given the crew a week at Mercury. I want us at one table once: five Food, the terrace’s pears, from Venus to Mercury for a watch supper. Tamsin has a different idea. She wants four Mail Pods of her sea chest sent from the Earth-Luna depot to Venus, ahead of her. Either one. Or neither, and we try again.",
+          "message": "Three years since the old watch nearly came ashore. The terrace is finished. Tamsin is still in, chief of the boat now, and on every leave she stands at my rail like she’s counting hours. Commander Suri has given the crew a week at Mercury. I want us at one table once: five Food, the terrace’s pears, from Venus to Mercury for a watch supper. Tamsin has a different idea. She wants four Mail Pods of her sea chest sent out of the depot, from Earth-Luna to Venus, ahead of her. Either one. Or neither, and we try again.",
           "days": 600,
           "jobs": [
             {
@@ -236,7 +236,7 @@
           "id": "mediator",
           "sender": "tamsin",
           "delayDays": 3285,
-          "message": "Nearly a decade since any of us asked you for anything. I’m grey at the temples; Del calls it distinguished. News from Ceres: a brake let go on Corvid Ice’s number four crane, on their own lease, and put a hauler in the clinic. The crew walked out and Corvid blames the operator. Both sides trust Del from his old Ceres clinic. His scanner boards are on Venus: three Microchips from Venus to Ceres. The Aster’s cells came through Corvid’s berth, so Ada needs six Propellant Cells from Mars to Ceres to sail on time. First one in shapes it. Leave it and they settle it alone.",
+          "message": "Nearly a decade since any of us asked you for anything. I’m grey at the temples; Del calls it distinguished. Word from Del’s old clinic at Ceres: a brake let go on Corvid Ice’s number four crane, on their own lease, and put a hauler in the clinic. The crew walked out and Corvid blames the operator. Both sides trust Del, and he’s gone ahead. His scanner boards are still on Venus: three Microchips from Venus to Ceres. The Navy buys its cells through Corvid’s berth, so Ada needs six Propellant Cells from Mars to Ceres to sail on time. First one in shapes it. Leave it and they settle it alone.",
           "days": 720,
           "jobs": [
             {
@@ -252,7 +252,7 @@
               "delivered": { "message": "The Aster sailed on time on your cells. With the Navy contract safe, Corvid held out another season and settled with its crane crew on worse terms than it should have. This is my last cruise before they give me a desk. I keep my promises. I didn’t enjoy this one. — A. Suri", "ending": "station-kept" }
             }
           ],
-          "declined": { "message": "Your call. It’s their dispute, not ours. It ran into the next season. Del went home to Venus thinner and wrote that Corvid’s canteen coffee was worse than the terrace’s. That’s how I knew it was bad.", "ending": "next-season" },
+          "declined": { "message": "Your call. It’s their dispute, not ours. It ran into the next season. Del got back to Venus thinner and swore that Corvid’s canteen coffee was worse than the terrace’s. That’s how I knew it was bad.", "ending": "next-season" },
           "missed": { "message": "Corvid and its crane crew settled it the way these things go, with nobody quite sure who won. Del wrote the case up for the Ceres clinic archive. I read it last week and could smell the dock coffee.", "ending": "the-archive" }
         }
       ]
@@ -362,7 +362,7 @@
           "id": "strike",
           "sender": "ren",
           "delayDays": 4015,
-          "message": "Eleven years since any of us leaned on you. I’ve got a granddaughter and a bad knee, and I still can’t leave a crane deck alone. Number four has been Corvid Ice’s since they took that lease. Its brake let go and put a hauler in the clinic, and Corvid’s crew walked off until Corvid caps turnaround. The public berths are working; this is Corvid’s yard and customers. Eight Food from Earth-Luna to Ceres keeps our picket fed. Imani can load a Mars clinic’s order at the public berth instead: twelve Water from Ceres to Mars. First load in decides it. If neither comes, we go back on Corvid’s terms.",
+          "message": "Eleven years since we leaned on you. I’ve a granddaughter and a bad knee, and still can’t leave a crane deck alone. Corvid Ice took over number four’s lease a while back. Its brake let go and put a hauler in the clinic, and its crew walked off until Corvid caps turnaround. The public berths are working. Eight Food from Earth-Luna to Ceres feeds our picket. A Mars clinic buys from Corvid and runs dry; Imani can fill it from the public berth, twelve Water from Ceres to Mars. It eases Corvid’s pressure. I said yes through my teeth. First load decides it. Neither, and we go back on Corvid’s terms.",
           "days": 720,
           "jobs": [
             {
@@ -372,10 +372,10 @@
               "delivered": { "message": "We held, and Corvid blinked first. Turnaround on number four is capped in the contract, in writing, with my signature on it and Imani’s as witness. Every hand who walked off that lease walked back on. That’s the whole job. It always was.", "ending": "walked-back-in" }
             },
             {
-              "id": "clinic-water", "sender": "imani", "name": "Clinic water through the picket",
+              "id": "clinic-water", "sender": "imani", "name": "Clinic water from the public berth",
               "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
               "commodity": "commodity.water", "quantity": 12, "payment": 1050, "bonus": 160,
-              "delivered": { "message": "The clinic got its water from my berth, and Ren’s picket waved you past, which I didn’t know a picket could do. Corvid settled before the season turned, on split terms. Ren and I still argue about whether it was enough. Monthly, over lunch. These days he brings a cushion for the knee.", "ending": "split-terms" }
+              "delivered": { "message": "The clinic got its water from my berth, and Corvid stopped hearing about it from the one customer it couldn’t ignore. It settled before the season turned, on split terms. Ren and I still argue about whether it was enough. Monthly, over lunch. These days he brings a cushion for the knee.", "ending": "split-terms" }
             }
           ],
           "declined": { "message": "You’ve got a living too. We broke before the season turned. Half the crew went back and half went to Vesta. Corvid filled number four with contract hands. I’m still on the deck. I’m still counting.", "ending": "season-turned" },
