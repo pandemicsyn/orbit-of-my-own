@@ -10,6 +10,9 @@ public struct RememberedEvent: Codable, Equatable, Sendable {
     public let ports: [StationID]
     public let goods: [CommodityID]
     public let announcedAt, startsAt, endsAt: GameTime
+    /// When the active phase was due to end at the announcement. Missing
+    /// from memories saved before it was recorded.
+    public let recoversAt: GameTime?
 
     init(_ event: WorldEvent) {
         id = event.id
@@ -26,6 +29,7 @@ public struct RememberedEvent: Codable, Equatable, Sendable {
         announcedAt = event.announcedAt
         startsAt = event.startsAt
         endsAt = event.endsAt
+        recoversAt = event.recoversAt
     }
 }
 

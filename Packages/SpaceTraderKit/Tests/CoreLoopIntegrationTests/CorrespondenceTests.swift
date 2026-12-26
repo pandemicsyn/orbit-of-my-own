@@ -122,7 +122,7 @@ private struct Letters {
 }
 
 private let strikeLetter: [CaptainOrigin: (CaptainMoment, ContactID)] = [
-    .ownName: (L.kitStrike, .kit), .offWatch: (L.tamsinMediator, .tamsin), .beltRat: (L.renStrike, .ren),
+    .ownName: (L.kitStrike, .kit), .offWatch: (L.adaMediator, .ada), .beltRat: (L.renStrike, .ren),
     .courier: (L.strike, .imani), .dockworker: (L.strike, .imani), .corporate: (L.strike, .imani),
 ]
 
@@ -135,6 +135,12 @@ struct CorrespondenceTests {
         let cast = Set(Correspondent.cast.map(\.id))
         #expect(cast == [.dad, .kit, .rue, .tamsin, .del, .ada, .ren, .luz, .imani])
         #expect(Set(Correspondent.cast.map(\.portrait.rawValue)).count == cast.count)
+        // Imani keeps her trade authority portrait; the rest are contact art.
+        for person in Correspondent.cast {
+            let art = person.id == .imani ? [AssetManifest.ceresTradeAuthority] : AssetManifest.contactPortraits
+            #expect(art.contains(person.portrait), "\(person.id.rawValue)")
+            #expect(AssetManifest.all.contains(person.portrait), "\(person.id.rawValue)")
+        }
         for letter in letters {
             for contact in [letter.contact] + letter.variants.map(\.contact) {
                 if let contact { #expect(cast.contains(contact), "\(letter.id.rawValue)") }
@@ -165,9 +171,14 @@ struct CorrespondenceTests {
         let letter = run.text(moment)
         #expect(letter.text.contains(port) || letter.subject == "We voted")
         #expect(letter.text.contains("double shifts"))
-        #expect(letter.text.contains("\((strike.startsAt.elapsedSeconds - strike.announcedAt.elapsedSeconds) / CoreLoopCommandHandler.gameDaySeconds) days"))
+        // The lead is in calendar days from the letter's own date.
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        let ahead = strike.startsAt.elapsedSeconds / day - entry.at.elapsedSeconds / day
+        #expect(ahead > 1)
+        #expect(letter.text.contains("in \(ahead) days"))
+        #expect(!letter.text.contains("days from today") && !letter.text.contains("walked out"))
         // Only one strike letter per career, whoever the origin.
-        #expect(run.record.log.filter { $0.id.rawValue.contains("strike") || $0.id == L.tamsinMediator }.count == 1)
+        #expect(run.record.log.filter { $0.id.rawValue.contains("strike") || $0.id == L.adaMediator }.count == 1)
         run.checkRendered()
 
         // The story leaves the Wire archive. The letter reads the same.
@@ -184,7 +195,7 @@ struct CorrespondenceTests {
         quiet.catalog.registry = MerchantRegistry(
             homes: rules.homes, earth: rules.earth, ceres: rules.ceres, venus: rules.venus, mail: rules.mail,
             postcardPrompt: rules.postcardPrompt,
-            milestones: rules.milestones.filter { !$0.id.rawValue.hasPrefix("letter.") }, commissions: rules.commissions)
+            milestones: rules.milestones.filter { !$0.id.rawValue.hasPrefix("letter.") }, commissions: rules.commissions, builders: rules.builders)
         var loud = try Letters(.ownName)
         try quiet.open()
         try loud.open()
@@ -248,7 +259,7 @@ struct CorrespondenceTests {
         run.state = try legacy(run.state)
         try run.reload()
         #expect(run.record.memory.recalled([.strike]) == nil)
-        #expect(!run.record.received(L.tamsinMediator))
+        #expect(!run.record.received(L.adaMediator))
         #expect(run.record.log.allSatisfy { $0.season == run.state.world?.index })
         try run.editions(3)
         #expect(run.record.memory.recalled([.strike]) == nil || run.record.memory.recalled([.strike])?.id != strike.id)
@@ -286,7 +297,7 @@ struct CorrespondenceTests {
         run.catalog.registry = MerchantRegistry(
             homes: rules.homes, earth: rules.earth, ceres: rules.ceres, venus: rules.venus, mail: rules.mail,
             postcardPrompt: rules.postcardPrompt,
-            milestones: rules.milestones.map { $0.id == beat.id ? reordered : $0 }, commissions: rules.commissions)
+            milestones: rules.milestones.map { $0.id == beat.id ? reordered : $0 }, commissions: rules.commissions, builders: rules.builders)
         #expect(run.text(L.renStrike) == before)
         #expect(run.record.log.first { $0.id == L.renStrike } == entry)
     }
@@ -329,7 +340,7 @@ struct CorrespondenceTests {
         #expect(!run.record.received(L.dadBerth))
         try run.editions(1)
         let berth = run.text(L.dadBerth)
-        #expect(berth.text.contains("that Gantry of yours"))
+        #expect(berth.text.contains("for that Gantry"))
         #expect(berth.text.contains("You said no"))
         // A later medium hull changes neither letter.
         run.state.player.currentStation = rules.earth
@@ -369,7 +380,7 @@ struct CorrespondenceTests {
                 homes: rules.homes, earth: rules.earth, ceres: rules.ceres, venus: rules.venus, mail: rules.mail,
                 postcardPrompt: rules.postcardPrompt,
                 milestones: rules.milestones + [.init("letter.test", when: condition, message: .init("A", "B", "C"))],
-                commissions: rules.commissions)
+                commissions: rules.commissions, builders: rules.builders)
             #expect(throws: CommandRejection.self) { try catalog.validateFreight() }
         }
     }
@@ -413,13 +424,60 @@ extension CorrespondenceTests {
         try run.editions(1)
         #expect(run.record.received(L.tamsinReply))
         // Nothing she writes later says whether she stayed or retired.
-        for id in [L.tamsinReply, L.tamsinTradeUp, L.tamsinVenus, L.adaBoard, L.watchBerth] {
+        for id in [L.adaCountersigned, L.adaMediator, L.tamsinPapers, L.tamsinReply, L.tamsinTradeUp, L.tamsinVenus,
+                   L.adaBoard, L.watchBerth] {
             for word in ["patrol", "locker", "civilian now", "on duty", "retired", "in this service",
                          "read about them", "decided", "ashore", "aboard her"] {
                 #expect(!(rules.milestone(id).map { ([$0.message] + $0.variants.map(\.message)).contains { $0.text.contains(word) } } ?? false), "\(id.rawValue) \(word)")
             }
         }
         run.checkRendered()
+    }
+}
+
+extension CorrespondenceTests {
+    /// A letter that arrives after the walkout began, as when content adds
+    /// one to a career that already remembers the strike, reports history.
+    @Test(arguments: [30, 400])
+    func aLetterAddedAfterTheWalkoutBeganReportsItAsHistory(_ days: Int) throws {
+        var run = try Letters(.beltRat)
+        let full = run.catalog
+        run.catalog.registry = MerchantRegistry(
+            homes: rules.homes, earth: rules.earth, ceres: rules.ceres, venus: rules.venus, mail: rules.mail,
+            postcardPrompt: rules.postcardPrompt,
+            milestones: rules.milestones.filter { $0.id != L.renStrike && $0.id != L.renRotation },
+            commissions: rules.commissions, builders: rules.builders)
+        try run.open()
+        let strike = try run.until(.strike)
+        try run.send(.advanceTime(to: strike.startsAt.addingDays(days)))
+        #expect(!run.record.received(L.renStrike))
+        run.catalog = full
+        try run.reload()
+        let entry = try #require(run.record.log.first { $0.id == L.renStrike })
+        #expect(entry.at >= strike.startsAt)
+        let letter = run.text(L.renStrike)
+        #expect(letter.from == "Ren Dlamini")
+        #expect(letter.text.contains("walked out over double shifts " + (days < 365 ? "\(days) days ago" : "over a year ago")))
+        let ended = run.state.currentTime >= (strike.recoversAt ?? strike.endsAt)
+        #expect(ended == (days == 400))
+        #expect(letter.text.contains(ended ? "shorter rotation" : "still stopped"))
+        for word in ["tomorrow", "later today", "starting", "voted to walk out", "We voted"] {
+            #expect(!letter.text.contains(word), "\(word)")
+        }
+        run.checkRendered()
+    }
+
+    @Test func familyAndBeltLettersLeaveTheArcsOpen() throws {
+        // The personal arcs decide who sells which boat, who skippers, who
+        // stays in service and whose tug survives. Passive letters never do.
+        let banned = ["my boat", "his boat", "our boat", "Dad’s boat", "his own boat", "hull survey", "chart table",
+                      "Kit and I", "my hauler", "her last survey", "runs the lane", "passengers on time",
+                      "cargo intact", "on a cutter", "putting my papers in", "a desk with a window"]
+        for letter in rules.milestones where letter.id.rawValue.hasPrefix("letter.") {
+            for note in [letter.message] + letter.variants.map(\.message) {
+                for phrase in banned { #expect(!note.text.contains(phrase), "\(letter.id.rawValue): \(phrase)") }
+            }
+        }
     }
 }
 
