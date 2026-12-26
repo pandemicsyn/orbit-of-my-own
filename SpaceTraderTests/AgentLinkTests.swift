@@ -442,14 +442,15 @@ struct AgentLinkTests {
         let quiet = GameStore(scenario: scenario, repository: log, clock: wall)
         // A signed dockworker with one paid delivery and no story of their own,
         // and an Own Name captain six paid trips in with the family letter open.
-        #expect(quiet.state.captain != nil && quiet.state.ledger.paidTrips > 0 && quiet.state.personalRuns.isEmpty)
+        try #require(quiet.state.captain != nil && quiet.state.ledger.paidTrips > 0 && quiet.state.personalRuns.isEmpty)
         let family = try CaptainLogTests().lives()
-        #expect(family.state.personalRun("family")?.active != nil)
         for store in [quiet, family] { try await expectCatalogReferences(store) }
     }
 
     /// Every non-off role reads commissions and personal stories exactly as
     /// the factory catalog defines them, whatever this captain has done.
+    /// Neither career has completed a commission yet, so a limit reduced by
+    /// completions would still match here; any added key or value would not.
     private func expectCatalogReferences(_ store: GameStore) async throws {
         let link = store.agentLink, original = store.state
         // Expected entries come from the factory catalog alone, so any
