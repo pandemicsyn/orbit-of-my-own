@@ -72,7 +72,7 @@ public extension MerchantRegistry {
     }
 
     func randomLicense() -> CaptainLicense {
-        let given = ["Ari", "Alex", "Morgan", "Kai", "Sam", "Remy", "Robin", "Nico", "Sasha", "Kit", "Dani", "Ren"]
+        let given = ["Ari", "Alex", "Morgan", "Kai", "Sam", "Remy", "Robin", "Nico", "Sasha", "Juno", "Dani", "Ezra"]
         let family = ["Reyes", "Li", "Mensah", "Kato", "Nasser", "Singh", "Novak", "Rossi", "Ortiz", "Hart", "Adeyemi", "Park"]
         let radio = ["WREN", "BISCUIT", "VAGABOND", "NIGHTJAR", "SWITCH", "COMET", "SUNDOG", "COPPER", "KITE", "TANGO", "SKIP", "MAGPIE"]
         let origin = CaptainOrigin.newCareers.randomElement() ?? .ownName

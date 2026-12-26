@@ -206,6 +206,31 @@ struct ConsoleControlTests {
                         "\(portrait.rawValue) is above the footer at \(size), returning \(returning): \(frame), footer top \(top)")
             }
         }
+        // While the paperwork overflows, the lives header offers a jump to the
+        // first dispatch. It sits above the cards and story, never over them,
+        // and pressing it scrolls the dispatch into view in place.
+        if size.width >= 1_000 && size.height <= 800 {
+            #expect(element("license.viewDispatch", in: host) != nil, "The jump is offered at \(size)")
+        }
+        if let jump = find("license.viewDispatch", in: host) {
+            let frame = try #require(read(jump, "accessibilityFrame") as? NSRect)
+            #expect(read(jump, "accessibilityLabel") as? String == "View first dispatch")
+            #expect(role(jump) == NSAccessibility.Role.button.rawValue)
+            #expect(scroll.contains(frame), "The jump is in the paperwork at \(size): \(frame)")
+            for id in ["license.origin.ownName", "license.origin.offWatch", "license.origin.beltRat", "license.story"] {
+                let other = try #require(find(id, in: host).flatMap { read($0, "accessibilityFrame") as? NSRect })
+                #expect(frame.minY >= other.maxY, "The jump sits above \(id) at \(size): \(frame) vs \(other)")
+            }
+            perform(jump, "accessibilityPerformPress")
+            settle {
+                find("license.dispatch", in: host).flatMap { read($0, "accessibilityFrame") as? NSRect }
+                    .map(scroll.contains) == true
+            }
+            let dispatch = try #require(find("license.dispatch", in: host).flatMap { read($0, "accessibilityFrame") as? NSRect })
+            #expect(scroll.contains(dispatch), "The jump brings the first dispatch into view at \(size): \(dispatch) in \(scroll)")
+            settle { find("license.viewDispatch", in: host) == nil }
+            #expect(find("license.viewDispatch", in: host) == nil, "At the end, the header reads Choose one again")
+        }
         #expect(store.state == state && store.needsLicense, "Previewing the opening jobs signs nothing")
     }
 
