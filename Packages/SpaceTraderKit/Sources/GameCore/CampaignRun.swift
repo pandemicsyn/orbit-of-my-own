@@ -76,6 +76,7 @@ public extension GameState {
                 try introduceCampaign(source, catalog: catalog)
             }
         }
+        try beginPersonalCampaigns(catalog: catalog)
     }
 }
 
@@ -198,7 +199,8 @@ extension GameState {
     /// Split the warehouse clock at every letter, closure and deadline,
     /// including a supplier decision that can unlock a new introduction.
     func nextCampaignBoundary(catalog: GameCatalog) -> GameTime? {
-        guard campaignHistory != nil || catalog.contentPacks.contains(where: { !$0.campaigns.isEmpty }) else { return nil }
+        guard campaignHistory != nil || catalog.contentPacks.contains(where: { !$0.campaigns.isEmpty }) ||
+              catalog.personalCampaigns.contains(where: { $0.when?.award != nil }) else { return nil }
         let dates = campaigns.compactMap { run -> GameTime? in
             if let visit = run.active { return visit.deadline }
             guard !catalog.stories.isEmpty || catalog.rehearsingCampaign == run.source,

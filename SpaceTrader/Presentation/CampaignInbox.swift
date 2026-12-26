@@ -75,30 +75,74 @@ struct CampaignTerms: View {
     }
 }
 
+/// One conversation in the dispatch list: who wrote, what it is, and the
+/// date that matters now, either the deadline or the answer.
 struct CampaignLink: View {
     let run: CampaignRun
     let catalog: GameCatalog
+    var now: GameTime? = nil
     let visit: () -> Void
 
     var body: some View {
         if let arc = catalog.campaign(run.source), let letter = run.visits.last, let step = arc.step(letter.id) {
+            let sender = LogCast.person(step.sender, in: arc, source: run.source, catalog: catalog)
             Button(action: visit) {
-                HStack(spacing: 11) {
-                    Image(systemName: run.active == nil ? "envelope.open.fill" : "envelope.badge.fill")
-                        .font(.headline).foregroundStyle(run.active == nil ? PortPalette.secondaryInk : PortPalette.brass)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(arc.title).font(.callout.bold())
-                        if let decision = letter.decision {
-                            Text(decision.caption + "  ·  " + GameTimeText.day(decision.at))
-                        } else {
-                            Text((arc.contact(step.sender)?.name ?? step.sender) + "  ·  Due " + GameTimeText.day(letter.deadline))
-                        }
-                    }.font(.caption).multilineTextAlignment(.leading).lineLimit(2)
+                HStack(spacing: 10) {
+                    face(sender)
+                    lines(arc.title, sender: sender, letter: letter)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
                 }.padding(.vertical, 9).frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.console).accessibilityIdentifier("wire.letter." + run.id)
+            }
+            .buttonStyle(.console)
+            .accessibilityLabel(label(arc.title, sender: sender, letter: letter))
+            .help(letter.decision == nil ? "Awaiting your reply · " + due(letter) : "Filed · " + arc.title)
+            .accessibilityIdentifier("wire.letter." + run.id)
         }
+    }
+
+    private func face(_ sender: LogPerson) -> some View {
+        LogFace(person: sender, side: 38)
+            .overlay(alignment: .topTrailing) {
+                if run.active != nil {
+                    Circle().fill(PortPalette.keyLight).frame(width: 9, height: 9)
+                        .overlay { Circle().stroke(PortPalette.deepSteel, lineWidth: 1) }
+                        .offset(x: 3, y: -3)
+                }
+            }
+    }
+
+    private func lines(_ title: String, sender: LogPerson, letter: CampaignRun.Visit) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.callout.bold())
+            Text(sender.signature(beside: title)).foregroundStyle(PortPalette.instrumentBlue)
+            Text(status(letter)).foregroundStyle(tone(letter))
+        }.font(.caption).multilineTextAlignment(.leading).lineLimit(2)
+    }
+
+    private func status(_ letter: CampaignRun.Visit) -> String {
+        guard let decision = letter.decision else { return due(letter) }
+        return decision.caption + "  ·  " + GameTimeText.day(decision.at)
+    }
+
+    private func tone(_ letter: CampaignRun.Visit) -> Color {
+        guard let decision = letter.decision else { return PortPalette.brass }
+        return decision.reason == .delivered ? PortPalette.good : PortPalette.secondaryInk
+    }
+
+    private func label(_ title: String, sender: LogPerson, letter: CampaignRun.Visit) -> String {
+        let answer = letter.decision.map { ", " + $0.caption } ?? ", awaiting your reply"
+        return title + ", from " + sender.name + answer
+    }
+
+    private func due(_ letter: CampaignRun.Visit) -> String {
+        var text = "Due " + GameTimeText.day(letter.deadline)
+        if let now {
+            let left = letter.deadline.elapsedSeconds - now.elapsedSeconds
+            text = left > 0 ? text + " · " + GameTimeText.interval(left) + " left" : "Deadline passed · filing"
+        }
+        if letter.offers.count > 1 { text += " · \(letter.offers.count) bids" }
+        return text
     }
 }
 
@@ -219,13 +263,13 @@ struct CampaignInbox: View {
                         InstrumentLabel("Dispatches", tone: PortPalette.brass).padding(16)
                         ForEach(records) { run in
                             DockRule()
-                            CampaignLink(run: run, catalog: store.catalog) { selected = run.id }
+                            CampaignLink(run: run, catalog: store.catalog, now: store.state.currentTime) { selected = run.id }
                                 .padding(.horizontal, 16)
                                 .background(current?.id == run.id ? PortPalette.selected : .clear)
                                 .accessibilityAddTraits(current?.id == run.id ? .isSelected : [])
                         }
                     }
-                }.frame(width: 235).background(PortPalette.instrument)
+                }.frame(width: 268).background(PortPalette.instrument)
                 Rectangle().fill(PortPalette.seam).frame(width: 1)
             }
             if let current, let arc = store.catalog.campaign(current.source) {
@@ -312,16 +356,22 @@ struct CampaignThread: View {
 
     @ViewBuilder private func letter(_ visit: CampaignRun.Visit, step: Campaign.Step) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let from = arc.contact(step.sender) {
-                HStack(spacing: 10) {
-                    Image(systemName: "envelope.open.fill").foregroundStyle(PortPalette.brass)
+            if arc.contact(step.sender) != nil {
+                let from = LogCast.person(step.sender, in: arc, source: run.source, catalog: catalog)
+                HStack(spacing: 12) {
+                    LogFace(person: from, side: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(from.name).font(.headline)
                         Text(from.role).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        if let pack = from.pack {
+                            Text("Story pack · " + pack).font(.caption.bold()).foregroundStyle(PortPalette.instrumentBlue)
+                        }
                     }
                     Spacer(minLength: 4)
-                    Text(GameTimeText.day(visit.openedAt)).font(.caption.monospaced()).foregroundStyle(PortPalette.secondaryInk)
+                    Text(LogDate.text(visit.openedAt, now: store.state.currentTime))
+                        .font(.caption.monospaced()).foregroundStyle(PortPalette.secondaryInk)
                 }
+                .accessibilityElement(children: .combine)
             }
             Text(step.message).font(.body).lineSpacing(3).textSelection(.enabled)
             if let change = step.industry {
@@ -407,16 +457,35 @@ private struct CampaignChoices: View {
 
     private func bid(_ index: Int) -> some View {
         let job = step.jobs[index]
+        let competing = visit.offers.count > 1
+        let rival = visit.offers.first { $0.id != visit.offers[index].id }
         return VStack(alignment: .leading, spacing: 8) {
-            if let sender = arc.contact(job.sender), job.sender != step.sender || visit.offers.count > 1 {
-                Text(sender.name + "  /  " + sender.role).font(.callout.weight(.semibold))
+            if competing || job.sender != step.sender {
+                let sender = LogCast.person(job.sender, in: arc, source: run.source, catalog: store.catalog)
+                HStack(spacing: 9) {
+                    LogFace(person: sender, side: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if competing {
+                            InstrumentLabel("Bid \(index + 1) of \(visit.offers.count)", tone: PortPalette.brass)
+                        }
+                        Text(sender.name + "  /  " + sender.role).font(.callout.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
             WireOrder(store: store, request: request, order: visit.offers[index], delivered: nil, close: close)
             if let change = job.delivered.industry {
                 Text("On delivery  ·  " + change.summary(in: store.catalog))
                     .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
             }
+            if let rival {
+                Label("Delivering this closes “\(rival.lane.name)”", systemImage: "arrow.triangle.branch")
+                    .font(.callout).foregroundStyle(PortPalette.brass)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .accessibilityIdentifier("wire.campaign.bid.\(index)")
     }
 
     var body: some View {
@@ -424,9 +493,21 @@ private struct CampaignChoices: View {
         let canPass = !store.state.isTravelling && store.state.orders.active == nil
         VStack(alignment: .leading, spacing: 12) {
             Label("Due \(GameTimeText.stamp(visit.deadline))  ·  \(GameTimeText.interval(remaining)) left",
-                  systemImage: "clock").font(.callout.monospacedDigit().bold()).foregroundStyle(PortPalette.brass)
+                  systemImage: "clock").font(.callout.monospacedDigit().bold())
+                .foregroundStyle(remaining < 7 * 86_400 ? PortPalette.keyLight : PortPalette.brass)
+                .accessibilityIdentifier("wire.campaign.due")
             if visit.offers.count > 1 {
-                Text("Competing bids · Deliver one to close both.").font(.callout.bold())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Competing bids · Deliver one to close both.").font(.callout.bold())
+                    Text("The bid you don’t carry leaves the board once the other is delivered.")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PortPalette.brass.opacity(0.08), in: ClippedPlate(cut: 5))
+                .overlay { ClippedPlate(cut: 5).stroke(PortPalette.brass.opacity(0.55)) }
+                .accessibilityIdentifier("wire.campaign.stakes")
             }
             if visit.offers.count == 2 {
                 ViewThatFits(in: .horizontal) {

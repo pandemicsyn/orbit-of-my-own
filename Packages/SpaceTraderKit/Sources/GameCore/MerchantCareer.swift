@@ -5,6 +5,11 @@ import Foundation
 struct ModelBook: Codable, Equatable, Sendable {
     var collected: Set<ShipHullID> = []
     var target: ShipHullID?
+    /// Distinctions entered in the register, by `CareerDistinctionKey`.
+    /// Absent until the first one, so earlier saves encode unchanged.
+    var honors: [String: GameTime]?
+    /// Sorted keys met before the register kept dates. Never dated.
+    var carried: [String]?
 }
 
 public extension ShipTier {
@@ -150,8 +155,9 @@ public extension GameState {
 extension GameState {
     mutating func recordPurchase(_ id: ShipHullID, catalog: GameCatalog) {
         guard captain != nil else { return }
-        var models = ModelBook(collected: collectedModels(in: catalog), target: savingsTarget)
-        models.collected.insert(id)
+        var models = captain?.models?.wrappedValue ?? ModelBook()
+        models.collected = collectedModels(in: catalog)
+        enteringHonors(&models, adding: id, catalog: catalog)
         if models.target == id { models.target = nil }
         captain?.models = .value(models)
     }
@@ -167,8 +173,10 @@ extension GameState {
                 throw CommandRejection(.invalidState, "That model is already in your hangar.")
             }
         }
-        let collection = collectedModels(in: catalog)
-        captain?.models = .value(ModelBook(collected: collection, target: id))
+        var models = captain?.models?.wrappedValue ?? ModelBook()
+        models.collected = collectedModels(in: catalog)
+        models.target = id
+        captain?.models = .value(models)
         return .targetChanged(id)
     }
 }
@@ -176,6 +184,7 @@ extension GameState {
 extension CaptainRecord {
     func validCollection(in state: GameState, catalog: GameCatalog) -> Bool {
         guard let book = models?.wrappedValue else { return true }
+        guard state.validHonors(book, issued: issued, catalog: catalog) else { return false }
         guard !book.collected.isEmpty, book.collected.allSatisfy({ id in
             guard let hull = catalog.hulls[id] else { return false }
             return hull.availability(at: state.currentTime) != .announced

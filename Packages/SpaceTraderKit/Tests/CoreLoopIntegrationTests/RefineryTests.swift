@@ -344,7 +344,8 @@ extension RefineryTests {
             homes: registry.homes, earth: registry.earth, ceres: registry.ceres, venus: registry.venus,
             mail: registry.mail, postcardPrompt: registry.postcardPrompt,
             milestones: registry.milestones.filter { !site.milestones.contains($0) },
-            commissions: registry.commissions.filter { site.stage(for: $0.id) == nil }
+            commissions: registry.commissions.filter { site.stage(for: $0.id) == nil },
+            builders: registry.builders
         )
         try game.fly(.arcadiaCoolant)
         try game.fly(.beltThreeSpares)

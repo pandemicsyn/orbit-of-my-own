@@ -187,7 +187,7 @@ The [merchant career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTes
 swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 ```
 
-1. Open an isolated build. Check five portraits in each row and all five backgrounds. Pick Mars, then **Independent Trader → Off Watch**. Confirm Earth is locked and the Petrel is visible. Return to **Under My Own Name** and check Mars and the Pipit. Try **Dockworker** for the Cicada.
+1. Open an isolated build. Check all ten portraits and three origin choices. Pick Mars, then **Off Watch**. Confirm Earth is locked and the Petrel is visible. Return to **Under My Own Name** and check Mars and the Pipit. Try **Belt Rat** for the Cicada. Check the first dispatch against the posted job and repeat after Randomize.
 2. Sign and open the portrait. Quit and reopen. Check the same name, callsign, portrait and balance, with the clock running and the license office closed. Open the log while the return notice is visible.
 3. Deliver **Relief engineer** in the Pipit or **Arcadia coolant** in the Cicada, then finish **Belt Three spares** in time. Open the portrait, select Vale’s offer and check the buyer, tonnage, pay and both deadlines. Vale offers six, ten or twenty water when the ship can carry them.
 4. The [captain art exporter](ArtSource/Captains/PROMPTS.md) uses the Swift toolchain. All exported images are checked into the asset catalog. Normal builds need no asset generation.
@@ -205,7 +205,7 @@ Use the isolated, silent build above. The guide keeps a separate preference and 
 
 ## Campaign playtest
 
-1. Sign a Dockworker license in an isolated career. Under **System Wire → Wire library → Story packs**, review **The Family Business**. Check that the permanent changes warning is visible and the outcomes stay folded. Cancel once, then install. A temporary captain can preview the pack but cannot install it.
+1. Sign a Belt Rat license in an isolated career. Under **System Wire → Wire library → Story packs**, review **The Family Business**. Check that the permanent changes warning is visible and the outcomes stay folded. Cancel once, then install. A temporary captain can preview the pack but cannot install it.
 2. Deliver **Arcadia coolant** to Mars. Open Lea’s letter from the arrival ledger and select **Review job**. Check the two Machinery for Ceres against the load, signing deadline and expected landing reserve.
 3. Sign the pump job and quit during the flight. Reopen after its expected arrival. Look for one payment, one link in the arrival receipt, the new bid deadline and no repeated hint. Quit and reopen again. The balance and the bid deadline should be unchanged.
 4. Compare the competing offers. Choose the second and verify the job board selected the two Mail Pods. Buy any required fuel, pause mid-flight and confirm the deadline margin stays fixed. Resume and check that the receipt, Wire and Mars market agree on the winning owner. Both bids should leave the board.
@@ -237,7 +237,7 @@ In the [Mac Dock Tour](#optional-dock-tour-for-mac), choose **Window → Try Ano
 
 ## North Cut checks
 
-1. From a new Dockworker career, fly **Arcadia coolant** to Mars and bring **Belt Three spares** back. Look for Vale’s invitation in the log and **Wire → Projects**. Choose a paying job to the next pickup or plan a direct flight.
+1. From a new Belt Rat career, fly **Arcadia coolant** to Mars and bring **Belt Three spares** back. Look for Vale’s invitation in the log and **Wire → Projects**. Choose a paying job to the next pickup or plan a direct flight.
 2. Fly the [three construction loads](ECONOMY_PLAN.md#north-cut-refinery). Verify the frame, two vessels and illuminated plant behind the ore railway. Either tank supplier completes the second stage. The job quantity goes straight to the site.
 3. Leave the final run under Orders and relaunch after arrival. Check one payment, an offline report, a paused clock and the new lunar export. Resume, wait past the live dispatch and compare Water and Propellant Cells in the market and the 90-day outlook. Verify that waiting for a loaded window keeps the wallet and hold intact.
 4. The Mac [temporary captain](#optional-dock-tour-for-mac) has a **North Cut** menu for the invitation, each construction stage and the controls in flight. It replays a signed starter career in memory. Standard releases omit the menu.
@@ -246,8 +246,8 @@ For silent native checks, append `SILENT_PREVIEW` to `SWIFT_ACTIVE_COMPILATION_C
 
 ## Ceres and flight timing
 
-1. Start **Dockworker** or **Under My Own Name**. Browse the market for a minute. The clock should advance one minute at the dock. Pause, close and reopen to check that the same time holds.
-2. At Ceres, open **Belt** (⌘B) or use the Jobs posting. In the [opening comparison](MAIN_BELT.md#should-i-take-the-shift), try switching between Economy and Express after selling the Dockworker’s spare machine. Check the bonus and arrival date in both columns.
+1. Start **Belt Rat** or **Under My Own Name**. Browse the market for a minute. The clock should advance one minute at the dock. Pause, close and reopen to check that the same time holds.
+2. At Ceres, open **Belt** (⌘B) or use the Jobs posting. In the [opening comparison](MAIN_BELT.md#should-i-take-the-shift), try switching between Economy and Express after selling the Belt Rat’s spare machine. Check the bonus and arrival date in both columns.
 3. Sign the supply run. The hold should lose one Food and one Machinery at handoff. Close the window en route and check the countdown in the [Mac dashboard](MENU_BAR.md). Reopen after the return. Inspect the single payment, ore share, fuel and next call. Repeat across Mac sleep and wake.
 4. In the live planner toggle **Belt → Jupiter Trojans**. Change burn, scrub forward and back and check that the chart, heading and arrival follow the selected trip. The [loaded hull tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift) check the stock Swift, Pipit and Massif against their respective targets.
 
@@ -386,7 +386,7 @@ For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACT
 
 In **Hangar → Ship plans**, preview both types of fitting. Compare **Stock** and **At dock**. Open **Cutaway**, select a room and return to the full deck. Pick another configuration in **Builds** and another hull in **To scale**. Close the inspector and confirm the original ship, paint, cargo and credits are unchanged. Check the same views from a dealer listing and in flight. A tall window shows both drawings together. Check stand contact, the Yoke with machinery, the Massif with a partial load and the Cicada’s roof during a lift.
 
-1. Start as a Dockworker and follow the [first exchange](SHIPS_AND_STARLINERS.md#the-first-upgrade). Check the utility slot after two signed jobs and both yards at 24 and 25 paid trips. An occupied hold should block trade-in. Check the allowance, full tank, stored equipment and available cash before paying. Restore the save and check the register.
+1. Start as a Belt Rat and follow the [first exchange](SHIPS_AND_STARLINERS.md#the-first-upgrade). Check the utility slot after two signed jobs and both yards at 24 and 25 paid trips. An occupied hold should block trade-in. Check the allowance, full tank, stored equipment and available cash before paying. Restore the save and check the register.
 2. Trade a fitted starter for a Mule. Check that local parts cover the hardware and that the one-time rigging charge survives removal, relaunch and buyback. Buy a second ship outright and swap commands. Leave cargo on one, buy fuel on the other and confirm both ships keep their own receipts. Check a distant model via **All models** and the dealer’s passenger shortcut.
 3. Book Mars from Ceres. Cancel at the gate and rebook, then use ×100. Arrive on foot, inspect **Reports** and return to the parked ship. Repeat with exactly 150 cr to exercise standby.
 4. Take the through service from Mercury to Callisto. Relaunch during a connection and verify one 570 cr payment and one completed ticket. In a shallow window the action keys should remain accessible while the itinerary scrolls.
@@ -404,7 +404,7 @@ The [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/Shi
 
 ## World and system event checks
 
-1. Open **Wire** or press **⌘7** before your first delivery. Check all 16 illustrated guide entries. As a Dockworker, deliver **Arcadia coolant** on Economy from the opening market with ten Water.
+1. Open **Wire** or press **⌘7** before your first delivery. Check all 16 illustrated guide entries. As a Belt Rat, deliver **Arcadia coolant** on Economy from the opening market with ten Water.
 2. At Mars open **Belt Three spares** from the Wire. Review the four parts, compare net after fuel, load and sign. Use ×100. Check the incoming radio reports, the one-time payment, the revised reopening date and the archive.
 3. Compare the first flare’s reserve calls from Mercury through Callisto. Try a burn beyond the fitted tank range and a passenger arrival on foot. Verify that fares and pump prices stay fixed. Check the map with Reduce Motion both on and off.
 4. Open **Jobs** during a strike and verify that new heavy orders pause. Check a breakthrough’s price chart before and after relaunch, including delayed markets and full warehouses.

@@ -66,6 +66,7 @@ public extension CaptainOrigin {
 
 public extension MerchantRegistry {
     /// Starting from an editable, complete draft makes a quick start one tap.
+    /// The draft and `randomLicense()` only use `CaptainOrigin.newCareers`.
     func draft() -> CaptainLicense {
         CaptainLicense(name: "Mika Reyes", callsign: "KESTREL", portrait: .f1, home: ceres, origin: .ownName)
     }
@@ -74,7 +75,7 @@ public extension MerchantRegistry {
         let given = ["Ari", "Alex", "Morgan", "Kai", "Sam", "Remy", "Robin", "Nico", "Sasha", "Kit", "Dani", "Ren"]
         let family = ["Reyes", "Li", "Mensah", "Kato", "Nasser", "Singh", "Novak", "Rossi", "Ortiz", "Hart", "Adeyemi", "Park"]
         let radio = ["WREN", "BISCUIT", "VAGABOND", "NIGHTJAR", "SWITCH", "COMET", "SUNDOG", "COPPER", "KITE", "TANGO", "SKIP", "MAGPIE"]
-        let origin = CaptainOrigin.allCases.randomElement() ?? .ownName
+        let origin = CaptainOrigin.newCareers.randomElement() ?? .ownName
         return CaptainLicense(
             name: "\(given.randomElement()!) \(family.randomElement()!)", callsign: radio.randomElement()!,
             portrait: CaptainPortrait.allCases.randomElement() ?? .m1,

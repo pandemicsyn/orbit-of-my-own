@@ -116,6 +116,13 @@ public enum AssetManifest {
     public static let keepsakes = CaptainOrigin.allCases.map { $0.keepsake }
     public static let passengerPortraits = PassengerProfile.all.map(\.art)
     public static let captainPortraits = CaptainPortrait.allCases.map { $0.art }
+    /// The recurring cast for the three origins and four shipyards, in
+    /// ArtSource/Contacts sheet order.
+    public static let contactPortraits = [
+        "dad", "kit", "rue", "ren",
+        "tamsin", "del", "ada", "luz",
+        "kite", "meridian", "caldera", "pelagic"
+    ].map { AssetID(rawValue: "character.contact." + $0) }
 
     public static let shipSystems = ShipSystem.allCases.map { AssetID(rawValue: $0.asset) }
     public static let bulletins = WorldEventKind.allCases.map { AssetID(rawValue: $0.art) }
@@ -158,6 +165,6 @@ public enum AssetManifest {
         jupiterSurface,
         callistoHome,
         independentWings,
-    ] + shipArt(in: GameContent.coreLoop.catalog) + shipSystems + captainPortraits + passengerPortraits + keepsakes
+    ] + shipArt(in: GameContent.coreLoop.catalog) + shipSystems + captainPortraits + contactPortraits + passengerPortraits + keepsakes
         + dockEquipment + interiors + bulletins + [charterIcon] + commodityIcons.values.sorted { $0.rawValue < $1.rawValue }
 }

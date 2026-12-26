@@ -17,7 +17,16 @@ beta.15 need this manual step to get the updater. After that, a dot beside
 the [menu bar orbit](MENU_BAR.md#mac-updates) means an update is ready to review.
 Choose **Check for Updates…** in the app menu or **Settings** to change channels.
 
-Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
+Choose a [life at Ceres](CAPTAINS_AND_EVENTS.md#captain-registration).
+
+- **Under My Own Name** takes you out of the family business in a Kite Pipit.
+- **Off Watch** gives you a Pelagic Petrel and a promise to an old shipmate.
+- **Belt Rat** puts you in a Meridian Cicada with a better rate on Ceres freight.
+
+Open your portrait or press **⌘K** for the captain’s log. Check back after
+six paid trips with [System Wire](WORLD_EVENTS.md) live. A friend might need a shipment or just want to
+tell you how things turned out. You decide which jobs to fly. Standing
+orders leave these offers to you.
 
 Leave **Guided first voyage** on to learn by flying a paying job. Follow the
 blue objective beside the clock or explore on your own. **Review first job**
