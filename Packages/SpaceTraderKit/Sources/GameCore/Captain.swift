@@ -99,8 +99,10 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
     }
     public private(set) var log: [CaptainEntry] = []
     public private(set) var readCount = 0
+    /// Built-in personal letters live in the campaign history. See `PersonalMailReceipt`.
+    var personalMail: PersonalMailReceipt?
 
-    public var hasMail: Bool { log.count > readCount }
+    public var hasMail: Bool { log.count > readCount || unreadPersonalLetters > 0 }
     public func received(_ moment: CaptainMoment) -> Bool { log.contains { $0.id == moment } }
     public func jobs(at port: StationID) -> Int { deliveries[port, default: 0] }
 
@@ -153,7 +155,10 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
         awardMilestones(at: time, registry: registry)
     }
 
-    mutating func markRead() { readCount = log.count }
+    mutating func markRead() {
+        readCount = log.count
+        markPersonalMailRead()
+    }
 
     mutating func post(at time: GameTime, registry: MerchantRegistry) throws {
         guard received(registry.postcardPrompt), !received(.postcard) else {
