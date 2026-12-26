@@ -172,7 +172,7 @@ struct ShipbuilderContacts: View {
             let compact = proxy.size.width < 640
             let selected = standings.first { $0.id == (chosen ?? lead(standings)) } ?? standings.first
             ZStack(alignment: .bottomTrailing) {
-                shortcuts(standings)
+                shortcuts(standings, compact: compact)
                 Group {
                 if standings.isEmpty {
                     WorkPane {
@@ -234,11 +234,16 @@ struct ShipbuilderContacts: View {
             ?? standings.first)?.id
     }
 
-    /// ⌥1–⌥9 pick a maker from any layout, including a pushed detail.
-    private func shortcuts(_ standings: [BuilderStanding]) -> some View {
+    /// ⌥1–⌥9 pick a maker from any layout. On the compact list they open
+    /// it, as a click does; Back returns to the list.
+    private func shortcuts(_ standings: [BuilderStanding], compact: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(standings.prefix(9).enumerated()), id: \.element.id) { index, standing in
-                Button(standing.contact.name) { chosen = standing.id }
+                Button(standing.contact.name) {
+                    chosen = standing.id
+                    // The compact list opens the maker; a detail switches in place.
+                    if compact { pushed = true }
+                }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .option)
             }
         }
@@ -475,7 +480,7 @@ private struct BuilderContactDetail: View {
                         .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.brass)
                         .accessibilityIdentifier("builders.readonly")
                 }
-                Text("Each delivered load counts once toward \(standing.contact.name)’s allocation. Private offers depend on local stock and a reachable deadline; public runs keep their place on the board.")
+                Text("Each delivered load counts once toward \(standing.contact.name)’s allocation. Offers depend on stock and a reachable deadline. Public jobs keep their place on the board.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             } else if standing.rung == nil {
@@ -676,7 +681,7 @@ private struct UnlockChips: View {
         if let privilege {
             chip(StandingTerms.chip(privilege) + (adds ? "" : " · already yours"), icon: "plus.diamond.fill",
                  tone: adds ? PortPalette.good : PortPalette.secondaryInk)
-                .help(privilege.summary + (adds ? "." : ". Your license already carries it; it never pays twice."))
+                .help(privilege.summary + (adds ? "." : ". Your license already includes this rate."))
         }
         if let opens {
             chip(opens, icon: "shippingbox.fill", tone: PortPalette.instrumentBlue)
@@ -832,7 +837,7 @@ private struct BuilderLaneRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .plot(let origin):
             HStack(spacing: 8) {
-                Text("Loads at \(catalog.portName(origin)). Plotting opens Flight on a draft; nothing is signed.")
+                Text("Opens a flight plan to \(catalog.portName(origin)). You can review it before signing.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
