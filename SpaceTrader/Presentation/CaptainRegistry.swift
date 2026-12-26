@@ -13,10 +13,18 @@ struct CaptainRegistry: View {
     @State private var hints: Bool
     @State private var paperwork: CGFloat = 0
     @State private var chrome = (top: CGFloat(0), bottom: CGFloat(0))
+    @State private var livesHeight: CGFloat = 0
+    @State private var atEnd = false
     @State private var openings = OpeningJobs()
     @State private var error: String?
     @FocusState private var focus: Field?
     @FocusState private var lifeFocus: CaptainOrigin?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Shared by the portrait picker and the short-window fit above it.
+    private static let pickerSpacing: CGFloat = 13
+    private static let keyGap: CGFloat = 6
+    private static func keySide(column: CGFloat) -> CGFloat { ((column - keyGap * 4) / 5).rounded(.down) }
     private enum Field { case name, callsign }
 
     init(store: GameStore, registry: MerchantRegistry, captains: CaptainLibrary?, openCaptains: @escaping () -> Void) {
@@ -54,6 +62,18 @@ struct CaptainRegistry: View {
             let fit = room - chrome.top - chrome.bottom
             let cramped = paperwork > 0 && fit < min(160, paperwork)
             let scroll: CGFloat? = paperwork > 0 ? (cramped ? paperwork : min(paperwork, fit)) : nil
+            // On a short, wide window only the featured portrait shrinks, so
+            // the ten portrait keys keep their size and sit above the footer
+            // on first view. The column width, and so each key, is unchanged.
+            // Below the lives row: the rule, the row padding, the picker's two
+            // gaps, its label and both rows of keys, plus a little air. When
+            // all of that fits, the portrait keeps its full size.
+            let rowPad: CGFloat = returning || short ? 14 : inset
+            let keys = Self.keySide(column: photo) * 2 + Self.keyGap
+            let below = 1 + rowPad + 2 * Self.pickerSpacing + 16 + keys + 12
+            let featured = !narrow && !cramped && livesHeight > 0 ?
+                max(72, min(photo, (fit - livesHeight - below).rounded(.down))) : photo
+            let overflowing = !cramped && scroll.map { $0 < paperwork } == true
             ScrollView(cramped ? .vertical : []) {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
@@ -102,16 +122,17 @@ struct CaptainRegistry: View {
                                 DockRule()
                             }
                             lives(width: width, inset: inset, short: short)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { livesHeight = $0 }
                             DockRule()
                             let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
-                                AnyLayout(HStackLayout(alignment: short ? .top : .center, spacing: inset))
+                                AnyLayout(HStackLayout(alignment: short || featured < photo ? .top : .center, spacing: inset))
                             layout {
-                                portraitPicker(size: photo, narrow: narrow)
+                                portraitPicker(size: photo, featured: featured, narrow: narrow)
                                 if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
                                 credentials(compact: width < 895)
                             }
                             .padding(.horizontal, inset)
-                            .padding(.vertical, returning || short ? 14 : inset)
+                            .padding(.vertical, rowPad)
                         }
                         // Flexible, so a legacy scroller never covers the trailing edge.
                         .frame(maxWidth: .infinity)
@@ -120,6 +141,20 @@ struct CaptainRegistry: View {
                     .frame(height: scroll)
                     .scrollDismissesKeyboard(.interactively)
                     .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(overflowing ? .visible : .automatic)
+                    // Starts false, so an overflowing first view shows the cue
+                    // before any scroll callback arrives.
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 12
+                    } action: { _, end in atEnd = end }
+                    .overlay(alignment: .bottomTrailing) {
+                        // The narrow layout stacks the portrait keys under the
+                        // story column's corner, so it relies on the scroller.
+                        if overflowing && !atEnd && !narrow {
+                            MoreBelow().padding(.trailing, inset).padding(.bottom, 8)
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: overflowing && !atEnd)
                     .accessibilityIdentifier("license.paperwork")
                     VStack(spacing: 0) {
                         DockRule()
@@ -204,17 +239,20 @@ struct CaptainRegistry: View {
                                    startPoint: .leading, endPoint: .trailing))
     }
 
-    private func portraitPicker(size: CGFloat, narrow: Bool) -> some View {
-        let gap: CGFloat = 6
-        let side = ((size - gap * 4) / 5).rounded(.down)
-        return VStack(spacing: 13) {
+    private func portraitPicker(size: CGFloat, featured: CGFloat, narrow: Bool) -> some View {
+        let gap = Self.keyGap
+        let side = Self.keySide(column: size)
+        return VStack(spacing: Self.pickerSpacing) {
             ZStack {
-                CaptainPhoto(portrait: draft.portrait, side: narrow ? min(size, 208) : size)
+                CaptainPhoto(portrait: draft.portrait, side: narrow ? min(size, 208) : featured)
                 Viewfinder().stroke(PortPalette.keyLight, lineWidth: 2).padding(9)
             }
             .fixedSize()
             .overlay { Rectangle().strokeBorder(PortPalette.brass.opacity(0.65)) }
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(draft.portrait.description)
+            .accessibilityAddTraits(.isImage)
+            .accessibilityIdentifier("license.photo")
             HStack(spacing: 10) {
                 InstrumentLabel("Portrait")
                 Rectangle().fill(PortPalette.seam).frame(height: 1)
@@ -558,6 +596,9 @@ struct CaptainRegistry: View {
         .padding(.horizontal, narrow ? 14 : 26)
         .padding(.vertical, narrow || short ? 10 : 16)
         .background(PortPalette.deepSteel.opacity(0.88))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Signing")
+        .accessibilityIdentifier("license.footer")
     }
 
     private func sign() {
@@ -660,6 +701,26 @@ struct WorldBadge: View {
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// A small key-light tag under the story column while the story and first
+/// dispatch continue below. It sits clear of the portrait keys and never
+/// takes a click or focus.
+private struct MoreBelow: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Story and first dispatch below").font(.system(size: 11, weight: .semibold))
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+        }
+        .foregroundStyle(PortPalette.keyLight)
+        .padding(.horizontal, 10).frame(minHeight: 22)
+        .background(PortPalette.deepSteel.opacity(0.94), in: ClippedPlate(cut: 4))
+        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
+        .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .transition(.opacity)
     }
 }
 
