@@ -108,15 +108,15 @@ extension ShippingNetwork {
     /// message, even after the original contract and Wire edition expire.
     var milestones: [StoryMilestone] {
         [
-            .init(.firstInvoice, when: .all([.origin(.ownName), .deliveries(1, at: nil)]),
+            .init(.firstInvoice, when: .all([.origin(.ownName), .deliveries(1, at: nil)]), contact: .dad,
                   message: .init("Family channel", "Paid in full", "Invoice came through. It’s on the galley wall between the two launch photos.")),
             .init(.gardens, when: .all([.origin(.offWatch), .visited(venus)]),
                   message: .init("Personal log", "A morning on Venus", "Found the terrace from the old postcard. I could watch the orchard gondolas disappear into those clouds all day.")),
-            .init(.repaired, when: .repaired(.beltThreeSpares), authorityAt: ceres,
+            .init(.repaired, when: .repaired(.beltThreeSpares), authorityAt: ceres, contact: .imani,
                   message: .init("Imani Vale", "Belt Three", "Those parts put us ahead of the shutdown schedule, {callsign}. The night shift wants you to know.")),
-            .init(.vale, when: .any([.received(.repaired), .deliveries(2, at: ceres)]), authorityAt: ceres,
+            .init(.vale, when: .any([.received(.repaired), .deliveries(2, at: ceres)]), authorityAt: ceres, contact: .imani,
                   message: .init("Imani Vale", "First refusal", "The next three water loads out of Ceres are yours if you want them. I can split off six for a packet. The bigger lots are ten or twenty.")),
-            .init(.lastAllotment, when: .completed(.vale), authorityAt: ceres,
+            .init(.lastAllotment, when: .completed(.vale), authorityAt: ceres, contact: .imani,
                   message: .init("Imani Vale", "Three loads clear", "That’s the last of our reserved water, {callsign}. Arcadia has you down as a regular now.")),
             .init(.finch, when: .any([.delivered(.lunarTugReserve), .delivered(.tugHandover), .deliveries(2, at: earth)]), authorityAt: earth,
                   message: .init("Elara Finch", "A sealed bag for Mars", "{callsign}, I can use a fast ship at Earth-Luna. I’ve set aside six Mail Pods for Director Rook at Arcadia. Look for my express run in Jobs.")),
@@ -124,9 +124,9 @@ extension ShippingNetwork {
                   message: .init("Cassian Rook", "A name I can use", "Finch’s manifests arrived intact. Four machinery crates need a reliable hand from Mars to Ceres. I’ve listed you for priority work.")),
             .init(.deliveredSpares, when: .completed(.rook), authorityAt: mars,
                   message: .init("Cassian Rook", "Receipt confirmed", "Vale called to confirm the delivery. Next time Finch asks me for a captain, I’ll give her your name.")),
-            .init(.family, when: .all([.origin(.ownName), .deliveries(2, at: nil)]),
+            .init(.family, when: .all([.origin(.ownName), .deliveries(2, at: nil)]), contact: .dad,
                   message: .init("Family dispatch", "Both ships booked", "We’ve got a buyer asking for you by name. Check Family overflow at the freight desk. What’s your rate, Captain?")),
-            .init(.helpedFamily, when: .completed(.family),
+            .init(.helpedFamily, when: .completed(.family), contact: .dad,
                   message: .init("Family dispatch", "Paid at your rate", "Your ship, your invoice. We’re proud of you, {callsign}. And yes, they asked us for your number again.")),
         ]
     }
@@ -157,10 +157,9 @@ public extension CaptainRecord {
         case .postcard:
             return .init("Sent to Tamsin", "Greetings from Venus", "The coffee was terrible. I stayed for a second cup.")
         default:
-            guard let note = catalog.registry?.milestone(moment)?.message else {
-                return .init("Captain’s log", "Archived message", "This message is no longer available.")
-            }
-            return .init(note.from, note.subject, note.text.replacingOccurrences(of: "{callsign}", with: call))
+            // Fills {callsign} and the tokens a personal letter quotes.
+            return letter(moment, catalog: catalog)
+                ?? .init("Captain’s log", "Archived message", "This message is no longer available.")
         }
     }
 }

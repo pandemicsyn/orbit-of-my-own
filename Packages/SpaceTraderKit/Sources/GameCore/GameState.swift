@@ -352,6 +352,7 @@ extension GameState {
         try copy.checkWarehouses(catalog: catalog)
         try copy.checkProjects(catalog: catalog)
         if let registry = catalog.registry {
+            copy.rememberLegacyCareer(catalog: catalog)
             // New stories may recognize past work. Deliver the introduction
             // once at the checkpoint, without replaying a sale or its reward.
             copy.captain?.awardMilestones(at: currentTime, registry: registry)

@@ -154,6 +154,7 @@ extension GameState {
         models.collected.insert(id)
         if models.target == id { models.target = nil }
         captain?.models = .value(models)
+        rememberShip(id, catalog: catalog)
     }
 
     mutating func saveFor(_ id: ShipHullID?, catalog: GameCatalog) throws -> CommandReceipt {

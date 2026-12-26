@@ -83,6 +83,17 @@ struct CompletedWork: Codable, Equatable, Sendable {
 public struct CaptainEntry: Codable, Equatable, Sendable, Identifiable {
     public let id: CaptainMoment
     public let at: GameTime
+    /// The authored alternative chosen on arrival. Absent for the original.
+    public private(set) var variant: Int?
+    /// The Wire edition count on arrival. Absent before the first edition.
+    public private(set) var season: Int?
+
+    init(id: CaptainMoment, at: GameTime, variant: Int? = nil, season: Int? = nil) {
+        self.id = id
+        self.at = at
+        self.variant = variant
+        self.season = season
+    }
 }
 
 public struct CaptainRecord: Codable, Equatable, Sendable {
@@ -99,6 +110,16 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
     }
     public private(set) var log: [CaptainEntry] = []
     public private(set) var readCount = 0
+    // Absent in careers from before personal letters until their restore.
+    private var savedMemory: CareerMemory?
+    public internal(set) var memory: CareerMemory {
+        get { savedMemory ?? CareerMemory() }
+        set { savedMemory = newValue }
+    }
+    var hasMemory: Bool { savedMemory != nil }
+    public var lifetimeJobs: Int {
+        Int(clamping: work.values.reduce(Int128(0)) { $0 + Int128($1.count) })
+    }
 
     public var hasMail: Bool { log.count > readCount }
     public func received(_ moment: CaptainMoment) -> Bool { log.contains { $0.id == moment } }
@@ -117,23 +138,39 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
         issued = time
         openingBalance = balance
         visits[port] = time
+        savedMemory = CareerMemory(calls: [port: 0])
         add(.licensed, at: time)
         awardMilestones(at: time, registry: registry)
     }
 
-    private mutating func add(_ id: CaptainMoment, at time: GameTime) {
+    private mutating func add(_ id: CaptainMoment, at time: GameTime, variant: Int? = nil) {
         guard !received(id) else { return }
-        log.append(CaptainEntry(id: id, at: time))
+        let season = memory.seasons
+        log.append(CaptainEntry(id: id, at: time, variant: variant, season: season > 0 ? season : nil))
     }
 
     mutating func awardMilestones(at time: GameTime, registry: MerchantRegistry) {
         for beat in registry.milestones where !received(beat.id) && beat.condition.met(by: self, in: registry) {
-            add(beat.id, at: time)
+            add(beat.id, at: time, variant: beat.variants.firstIndex { $0.condition.met(by: self, in: registry) })
         }
+    }
+
+    mutating func noteEdition(_ edition: Int, story: WorldEvent?, at time: GameTime, registry: MerchantRegistry) {
+        var facts = memory
+        facts.seasons = max(facts.seasons, edition)
+        if let story, story.announcedAt >= issued { facts.remember(story) }
+        memory = facts
+        awardMilestones(at: time, registry: registry)
+    }
+
+    mutating func noteShip(_ hull: ShipHullDefinition, at time: GameTime, registry: MerchantRegistry) {
+        memory.remember(hull)
+        awardMilestones(at: time, registry: registry)
     }
 
     mutating func visit(_ station: StationID, at time: GameTime, registry: MerchantRegistry) {
         if visits[station] == nil { visits[station] = time }
+        memory.calls[station] = memory.seasons
         if station == license.home { add(.homecoming, at: time) }
         awardMilestones(at: time, registry: registry)
     }
@@ -222,6 +259,7 @@ extension GameState {
         }
         guard let captain, try captain.license.validated(in: registry) == captain.license,
               captain.validCollection(in: self, catalog: catalog),
+              captain.memory.valid(for: captain, at: currentTime),
               captain.issued >= .zero, captain.issued <= currentTime,
               captain.log.first == CaptainEntry(id: .licensed, at: captain.issued),
               Set(captain.log.map(\.id)).count == captain.log.count,
