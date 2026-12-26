@@ -267,7 +267,7 @@ public struct GameState: Codable, Equatable, Sendable {
     public var board = FreightBoard()
     /// The exchange opens the wire after the first freight delivery.
     public internal(set) var world: WorldCalendar?
-    var campaignHistory: [CampaignRun]?
+    var campaignHistory: [CampaignRun]? { didSet { notePersonalMail() } }
     /// The built-in personal edition this career has been checked against,
     /// set at the first evaluation once the wire is open. Absent from earlier
     /// saves, which open a qualifying letter once at their checkpoint.
@@ -361,6 +361,7 @@ extension GameState {
             if !catalog.stories.isEmpty { try copy.beginPersonalCampaigns(catalog: catalog) }
         }
         try copy.checkCampaigns(catalog: catalog)
+        copy.notePersonalMail()
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)
         try copy.checkProjects(catalog: catalog)
