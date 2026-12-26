@@ -11,14 +11,14 @@
       "when": { "origin": "ownName" },
       "contacts": [
         { "id": "dad", "name": "Dad", "role": "Independent skipper · the family freighters" },
-        { "id": "kit", "name": "Kit", "role": "Your younger sister · ship’s mechanic" },
+        { "id": "kit", "name": "Kit", "role": "Your younger sister · the family freighters" },
         { "id": "rue", "name": "Rue Park", "role": "Dispatcher · Park Haulage, Ceres" }
       ],
       "steps": [
         {
           "id": "halfpenny",
           "sender": "kit",
-          "message": "Halfpenny threw a main bearing two days out of Vesta. Dad brought her into Ceres on one drive and won’t say how bad it is, so I will. We can fix one boat this season, not two, and Rue Park says Park Haulage will buy whichever we let go. Dad wants six Bearings from Vesta to Ceres to rebuild Halfpenny and sell Tuesday. I want four Pumps from Earth-Luna to Ceres to make Tuesday an ice tender, mine, and let Halfpenny go. If you pass or can’t answer, Halfpenny goes to the Parks and we squeeze onto Tuesday.",
+          "message": "Halfpenny threw a main bearing two days out of Vesta. Dad brought her into Ceres on one drive and won’t say how bad it is, so I will. We can fix one boat this season, not two, and Rue Park says Park Haulage will buy whichever we let go. Dad wants six Bearing Sets from Vesta to Ceres to rebuild Halfpenny and sell Tuesday. I want four Cryopumps from Earth-Luna to Ceres to make Tuesday an ice tender, mine, and let Halfpenny go. If you pass or can’t answer, Halfpenny goes to the Parks and we squeeze onto Tuesday.",
           "days": 600,
           "jobs": [
             {
@@ -34,7 +34,7 @@
               "delivered": { "message": "Pumps are in and Tuesday is an ice tender with my name on the manifest. Halfpenny went to the Parks this morning. Dad signed, then walked the whole ring without his jacket. He’s my engineer now. I don’t know how either of us feels about that yet.", "next": "tender" }
             }
           ],
-          "declined": { "message": "Thanks for saying it straight. You’ve got your own ship and your own bills. Halfpenny went to the Parks at Rue’s price, and Dad and I are both on Tuesday now. Two skippers, one galley. Wish us luck.", "next": "one-galley" },
+          "declined": { "message": "Thanks for saying it straight. You’ve got your own ship and your own bills. Halfpenny went to the Parks at Rue’s price, and Dad and I are both on Tuesday now. Two stubborn people, one galley. Wish us luck.", "next": "one-galley" },
           "missed": { "message": "We couldn’t hold the yard any longer, so we decided without you. Halfpenny went to the Parks. Dad and I share Tuesday now. Dad says mail goes missing out here. I said not that much.", "next": "one-galley" }
         },
         {
@@ -57,20 +57,20 @@
               "delivered": { "message": "The canteen got its water and Halfpenny kept the contract. Kit’s still aboard. She does the work of two and doesn’t mention the broker’s desk anymore. I should ask her about that. I will.", "next": "buyback" }
             }
           ],
-          "declined": { "message": "Fair. You don’t work for us. I took Rue’s offer. I’m skippering Tuesday under Park colors: same boat, different paint. Dad came to the undocking and stood at the back. That counts.", "ending": "park-colors" },
+          "declined": { "message": "All right. You don’t work for us. I took Rue’s offer. I’m skippering Tuesday under Park colors: same boat, different paint. Dad came to the undocking and stood at the back. That counts.", "ending": "park-colors" },
           "missed": { "message": "No answer, so I answered for myself. I took Rue’s offer and I’m skippering Tuesday for the Parks. I left Dad a note on the galley table and the coffee on. He’s flying Halfpenny short-handed and won’t admit it. Call him. He won’t call you first.", "ending": "short-handed" }
         },
         {
           "id": "tender",
           "sender": "dad",
           "delayDays": 480,
-          "message": "I’m your sister’s engineer now. She runs a tight boat and calls me Chief in front of the North Cut crews, which is either respect or revenge. Tuesday’s tender contract needs six Bearings carried from Mars to Ceres before inspection, or she loses the run. And Arcadia has offered me a yard job teaching apprentices, if my tools get there: six Mail Pods of tool chests from Ceres to Mars. Bring the bearings and I stay. Ship the chests and I go. Do neither and Kit finds her own way. She always does.",
+          "message": "I’m your sister’s engineer now. She runs a tight boat and calls me Chief in front of the ring tender crews, which is either respect or revenge. Tuesday’s tender contract needs six Bearing Sets carried from Vesta to Ceres before inspection, or she loses the run. And Arcadia has offered me a yard job teaching apprentices, if my tools get there: six Mail Pods of tool chests from Ceres to Mars. Bring the bearings and I stay. Ship the chests and I go. Say no and Kit finds her own way. Leave it, and Tuesday goes to inspection short.",
           "days": 540,
           "jobs": [
             {
               "id": "tender-bearings", "sender": "kit", "name": "Inspection bearings for Tuesday",
-              "origin": "station.mars-arcadia-exchange", "destination": "station.ceres-mining-one",
-              "commodity": "commodity.bearings", "quantity": 6, "payment": 1600, "bonus": 240,
+              "origin": "station.vesta-quiet-works", "destination": "station.ceres-mining-one",
+              "commodity": "commodity.bearings", "quantity": 6, "payment": 1350, "bonus": 200,
               "delivered": { "message": "Passed inspection with a day to spare. The inspector asked who signed for the bearings and Dad said “family.” He’s still Chief. He still hums when he works. I’d forgotten he did that.", "next": "buyback" }
             },
             {
@@ -81,7 +81,7 @@
             }
           ],
           "declined": { "message": "Fair enough. Your sister borrowed the bearings from Rue Park against Tuesday’s next quarter, without asking me. I didn’t speak to her for a week. We passed inspection. The Parks hold a note on her boat now, and I hold my tongue.", "ending": "parks-note" },
-          "missed": { "message": "Tuesday failed inspection and lost the North Cut run. We’re back on tramp work, the two of us, any load that pays. It’s not the worst life. It’s the one I had at your age.", "ending": "tramp-work" }
+          "missed": { "message": "Tuesday went to inspection short and lost the tender run. We’re back on tramp work, the two of us, any load that pays. It’s not the worst life. It’s the one I had at your age.", "ending": "tramp-work" }
         },
         {
           "id": "one-galley",
@@ -110,24 +110,24 @@
           "id": "buyback",
           "sender": "rue",
           "delayDays": 900,
-          "message": "Your family won’t ask you, so I am. The Ceres crane strike has had forty boats in the queue for two months, mine and theirs among them, and Park Haulage can’t carry the wait. I’m selling. Your family’s old boat is the first I’ll sell and the last I want going to a stranger. They need one paid run for the deposit: sixteen Mail Pods of stranded parcels from Ceres to Vesta, the biggest hold you’ve got. I need eight Water from Ceres to Mars to make payroll and keep my fleet. Only one of those can land first. If nobody comes, she goes to a Callisto outfit.",
+          "message": "Your family won’t ask you, so I am. The Ceres crane strike has had forty boats in the queue since the spring, mine and theirs among them, and Park Haulage can’t carry the wait. I’m selling. Your family’s old boat is the first I’ll sell and the last I want going to a stranger. Carry ten Mail Pods of stranded parcels from Ceres to Vesta for them, hand-loaded while the cranes are out, and I’ll count the run against her price. Or carry eight Water from Ceres to Mars for me and I make payroll and keep my fleet. Whichever lands first decides it. If nobody comes, she goes to a Callisto outfit.",
           "days": 720,
           "jobs": [
             {
-              "id": "deposit-run", "sender": "dad", "name": "The deposit run",
+              "id": "deposit-run", "sender": "dad", "name": "Stranded parcels for the buyback",
               "origin": "station.ceres-mining-one", "destination": "station.vesta-quiet-works",
-              "commodity": "commodity.mail", "quantity": 16, "payment": 1650, "bonus": 260,
-              "delivered": { "message": "She’s home. Rue handed over the keys herself and said she’d kept the old galley kettle because she couldn’t bring herself to throw it out. Two boats again. Your sister wants to skipper her. We are discussing it loudly. Come and see us.", "ending": "both-boats" }
+              "commodity": "commodity.mail", "quantity": 10, "payment": 1400, "bonus": 220,
+              "delivered": { "message": "She’s coming home. I flew in to sign for her myself, and Rue handed over the keys along with the old galley kettle, which she couldn’t bring herself to throw out. Two boats again. Your sister wants to skipper her. We are discussing it loudly. Come and see us.", "ending": "both-boats" }
             },
             {
               "id": "payroll-run", "sender": "rue", "name": "Park Haulage payroll water",
               "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
               "commodity": "commodity.water", "quantity": 8, "payment": 1050, "bonus": 160,
-              "delivered": { "message": "Payroll’s made and I’m keeping the fleet, your family’s old boat included. Your father came by to tell me I owed you. I said I know. Then I offered him a share in the Vesta run, and he didn’t say no. Twenty years. I’ll take it.", "ending": "park-and-family" }
+              "delivered": { "message": "Payroll’s made and I’m keeping the fleet, your family’s old boat included. Your father sent word that I owed you. I said I know. Then I offered him a share in the Vesta run, from wherever he likes to work, and he didn’t say no. Twenty years. I’ll take it.", "ending": "park-and-family" }
             }
           ],
-          "declined": { "message": "Understood. I found a Vesta buyer who’ll keep her on Belt runs and lets the old crew visit. It isn’t home, but it’s close enough to wave at.", "ending": "close-enough" },
-          "missed": { "message": "The strike ended a week after I sold. A Callisto outfit has her now, new name, new paint. Your father asked me for her old nameboard. I hear it hangs on your family’s galley wall, next to your first invoice. It’s history now. It was good history.", "ending": "on-the-wall" }
+          "declined": { "message": "Your call, and a fair one. I found a Vesta buyer who’ll keep her on Belt runs and lets the old crew visit. It isn’t home, but it’s close enough to wave at.", "ending": "close-enough" },
+          "missed": { "message": "The strike ended not long after I sold. A Callisto outfit has her now, new name, new paint. Your father asked me for her old nameboard. I hear it hangs on your family’s galley wall, next to your first invoice. Some things you keep.", "ending": "on-the-wall" }
         }
       ]
     },
@@ -136,7 +136,7 @@
       "title": "The Old Watch",
       "when": { "origin": "offWatch" },
       "contacts": [
-        { "id": "tamsin", "name": "Tamsin", "role": "Your old watchmate · Terran Navy" },
+        { "id": "tamsin", "name": "Tamsin", "role": "Your old watchmate" },
         { "id": "del", "name": "Del Ibarra", "role": "Retired ship’s surgeon · Venus" },
         { "id": "ada", "name": "Ada Suri", "role": "Commander · Terran Navy" }
       ],
@@ -144,7 +144,7 @@
         {
           "id": "aster",
           "sender": "tamsin",
-          "message": "Twenty years in, and I have to decide before the next window. Commander Suri wants me as chief of the watch for one more cruise. Del Ibarra retired to a terrace on Venus and wants me there for the orchard season. The Aster is stuck at Earth-Luna waiting on eight Bearings from Vesta. Del is waiting on three Machinery from Earth-Luna to Venus for his gondola winch. Whichever arrives first decides it, I think. If neither does, the Navy keeps me by default. That’s allowed too.",
+          "message": "Twenty years in, and I have to decide before the next window. Commander Suri wants me as chief of the watch for one more cruise. Del Ibarra retired to a terrace on Venus and wants me there for the orchard season. The Aster is stuck at Earth-Luna waiting on eight Bearing Sets from Vesta. Del is waiting on three Machinery from Earth-Luna to Venus for his gondola winch. Whichever arrives first decides it, I think. If neither does, the Navy keeps me by default. That’s allowed too.",
           "days": 600,
           "jobs": [
             {
@@ -183,14 +183,14 @@
               "delivered": { "message": "Five crates went aboard the Aster, and Ada tells me the sickbay smelled like a garden for a week. Then her crew took up a collection without telling her, and it covers our lease. Promise kept, in both directions. Tamsin cried, briefly, and denies it.", "next": "mediator" }
             }
           ],
-          "declined": { "message": "Fair. We ate them. I made a pear thing that Del politely calls a crumble. The lease is late and the landlord likes us. We’ll manage.", "ending": "pear-crumble" },
+          "declined": { "message": "Probably wise. We ate them. I made a pear thing that Del politely calls a crumble. The lease is late and the landlord likes us. We’ll manage.", "ending": "pear-crumble" },
           "missed": { "message": "Pears don’t wait. We sold what we could on the aerostat market and gave the rest to the gondola crews. The lease is short. Del says that’s what a first year looks like. He’s been through a lot of first years.", "ending": "first-year" }
         },
         {
           "id": "cruise",
           "sender": "ada",
           "delayDays": 480,
-          "message": "The cruise overran at Vesta. We’re forty days on short rations and your old watchmate has been giving hers to the junior crew. I’ve put her up for a commission. Ibarra writes monthly to ask when I’ll release her. Six Food from Earth-Luna to Vesta keeps us on station and makes her case. Or carry eight Film from Earth-Luna to Venus for Ibarra’s glasshouse, and she’ll have somewhere to go when the cruise ends. I won’t order you. I’m asking, which I don’t do often.",
+          "message": "The cruise overran at Vesta. We’ve been on short rations since, and your old watchmate gives hers to the junior crew. I’ve put her up for a commission. Ibarra writes monthly to ask when I’ll release her. Six Food from Earth-Luna to Vesta keeps us on station and makes her case. Or carry eight Polymer Film from Earth-Luna to Venus for Ibarra’s glasshouse, and she’ll have somewhere to go when the cruise ends. Leave it and she stays aboard as she is. I’m asking, which I don’t do often.",
           "days": 540,
           "jobs": [
             {
@@ -203,10 +203,10 @@
               "id": "terrace-film", "sender": "del", "name": "Glasshouse film for Del’s terrace",
               "origin": "station.earth-luna-gateway", "destination": "station.venus-aerostat-exchange",
               "commodity": "commodity.film", "quantity": 8, "payment": 2000, "bonus": 300,
-              "delivered": { "message": "The glasshouse is up, and Tamsin saw the photograph. She finished the cruise, turned down the commission and walked off the Aster in her civilian coat. The commander came to the airlock. They shook hands for a long time.", "next": "mediator" }
+              "delivered": { "message": "The glasshouse is up, and Tamsin saw a photograph of it. She finished the cruise, turned down the commission and walked off the Aster in her civilian coat. The commander came to the airlock. They shook hands for a long time.", "next": "mediator" }
             }
           ],
-          "declined": { "message": "Understood. We made Vesta on half rations and she made chief of the boat. She’ll do twenty-five years. I’ll make sure they’re good ones. — A. Suri", "ending": "chief-of-the-boat" },
+          "declined": { "message": "Noted. We made Vesta on half rations and she made chief of the boat. She’ll do twenty-five years. I’ll make sure they’re good ones. — A. Suri", "ending": "chief-of-the-boat" },
           "missed": { "message": "No reply, and the cruise ran on. She’s still aboard and Ibarra’s glasshouse is still half-built. He writes to me about the glass. I write back about her. Neither of us has asked her. — A. Suri", "ending": "half-built" }
         },
         {
@@ -220,7 +220,7 @@
               "id": "watch-supper", "sender": "del", "name": "Pears for the watch supper",
               "origin": "station.venus-aerostat-exchange", "destination": "station.mercury-helios-forge",
               "commodity": "commodity.food", "quantity": 5, "payment": 1200, "bonus": 200,
-              "delivered": { "message": "Seven of the old watch at one table. Ada told the fire drill story wrong on purpose so I could correct her. Nobody mentioned the next cruise until dessert, which for us is restraint.", "next": "mediator" }
+              "delivered": { "message": "Seven of the old watch at one table, and your chair, with a pear on it. Ada told the fire drill story wrong on purpose so I could correct her. Nobody mentioned the next cruise until dessert, which for us is restraint.", "next": "mediator" }
             },
             {
               "id": "sea-chest", "sender": "tamsin", "name": "Tamsin’s sea chest",
@@ -236,24 +236,24 @@
           "id": "mediator",
           "sender": "tamsin",
           "delayDays": 900,
-          "message": "Seen the news from Ceres? Six weeks of crane strike and forty boats in the queue. Both sides asked for Del Ibarra to mediate. He stitched their hands at the Ceres clinic for ten years before the Navy. He’s gone ahead by liner, but his scanner boards are still on Venus: three Chips from Venus to Ceres, for the injury that started all this. Ada has orders to bring the Aster to Ceres and keep the berths open, and she’s short six Propellant Cells from Mars to Ceres. Only one of those lands first. Your call.",
+          "message": "Seen the news from Ceres? The crane strike is into its second season. A brake let go on number four and put a Corvid Ice hauler in the clinic, and both sides blame each other. They asked Del Ibarra to mediate. He stitched their hands at the Ceres clinic for years before the Navy. He went ahead by liner, but his scanner boards are on Venus: three Microchips from Venus to Ceres. The Aster has orders to hold the berths open and is short six Propellant Cells from Mars to Ceres. The first load in shapes it. Leave it and the strike runs its course.",
           "days": 720,
           "jobs": [
             {
               "id": "scanner-boards", "sender": "del", "name": "Del’s scanner boards",
               "origin": "station.venus-aerostat-exchange", "destination": "station.ceres-mining-one",
               "commodity": "commodity.chips", "quantity": 3, "payment": 2050, "bonus": 320,
-              "delivered": { "message": "The scan showed a failed brake, not a careless operator. Both sides read it in the same room. The cranes started again on the ninth day. Ada never had to clear a berth. I went back to my terrace and slept for two days.", "ending": "ninth-day" }
+              "delivered": { "message": "The scan showed a failed brake, not a careless operator. Both sides read it in the same room. The cranes started again before the next liner left. Ada never had to clear a berth. I went back to my terrace and slept for two days.", "ending": "same-room" }
             },
             {
               "id": "aster-cells", "sender": "ada", "name": "Propellant cells for the Aster",
               "origin": "station.mars-arcadia-exchange", "destination": "station.ceres-mining-one",
               "commodity": "commodity.fuel", "quantity": 6, "payment": 900, "bonus": 140,
-              "delivered": { "message": "Aster held station off Ceres for thirty days with her boarding crews in their bunks. The berths stayed open. Nobody was boarded and nobody was grateful. The strike settled on worse terms than it should have. I keep my promises. I didn’t enjoy this one. — A. Suri", "ending": "station-kept" }
+              "delivered": { "message": "Aster held station off Ceres with her boarding crews in their bunks. The berths stayed open. Nobody was boarded and nobody was grateful. The strike settled on worse terms than it should have. I keep my promises. I didn’t enjoy this one. — A. Suri", "ending": "station-kept" }
             }
           ],
-          "declined": { "message": "Understood. It’s their strike, not ours. It ran eleven weeks. Del came home thinner and said the coffee at Ceres was worse than ours. That’s how I knew it was bad.", "ending": "eleven-weeks" },
-          "missed": { "message": "The strike outlasted everyone’s patience. It settled the way strikes do, with nobody quite sure who won. Del wrote it up for the Ceres clinic archive. I read it last week. It already reads like history.", "ending": "the-archive" }
+          "declined": { "message": "Your call. It’s their strike, not ours. It ran into the next season. Del went back to Venus thinner and said the Ceres coffee was worse than the terrace’s. That’s how I knew it was bad.", "ending": "next-season" },
+          "missed": { "message": "The strike outlasted everyone’s patience. It settled the way strikes do, with nobody quite sure who won. Del wrote it up for the Ceres clinic archive. I read it last week and could smell the dock coffee.", "ending": "the-archive" }
         }
       ]
     },
@@ -263,7 +263,7 @@
       "when": { "origin": "beltRat" },
       "contacts": [
         { "id": "ren", "name": "Ren Dlamini", "role": "Organizer · Ceres crane crews" },
-        { "id": "luz", "name": "Luz Vega", "role": "Ice hauler · independent tug" },
+        { "id": "luz", "name": "Luz Vega", "role": "Ice hauler · Ceres tugs" },
         { "id": "imani", "name": "Imani Vale", "role": "Traffic controller · Ceres Mining Station One" }
       ],
       "steps": [
@@ -293,7 +293,7 @@
           "id": "luz-season",
           "sender": "luz",
           "delayDays": 480,
-          "message": "Tug’s flying and I’ve got more ice than hold. Arcadia wants twelve more Water from Ceres to Mars before the dust season, and if it lands they’ll sign me for three years. That’s steady work for a crew of four. But Ren’s day gang is short since the cut, and their families are buying food at station prices. He asked me to ask you for eight Food from Mars to Ceres. I asked. I don’t like asking. If you do neither, I’ll find a way, and so will Ren.",
+          "message": "Tug’s flying and I’ve got more ice than hold. Arcadia wants another twelve Water from Ceres to Mars before the dust season, and if it lands they’ll sign me for three years. That’s steady work for a crew of four. But Ren’s day gang is short since the cut, and their families are buying food at station prices. He asked me to ask you for eight Food from Earth-Luna to Ceres. I asked. I don’t like asking. If you do neither, I’ll find a way, and so will Ren.",
           "days": 540,
           "jobs": [
             {
@@ -304,42 +304,42 @@
             },
             {
               "id": "day-gang-food", "sender": "ren", "name": "Food for the day gang",
-              "origin": "station.mars-arcadia-exchange", "destination": "station.ceres-mining-one",
-              "commodity": "commodity.food", "quantity": 8, "payment": 1350, "bonus": 220,
+              "origin": "station.earth-luna-gateway", "destination": "station.ceres-mining-one",
+              "commodity": "commodity.food", "quantity": 8, "payment": 1450, "bonus": 280,
               "delivered": { "message": "Eight crates on the crane deck, and nobody had to choose between rent and dinner this month. Luz didn’t get her three years. Arcadia gave it to Corvid. She says she’s fine. She’s still flying for herself, which is more than most.", "next": "strike" }
             }
           ],
-          "declined": { "message": "Fair enough. I signed a one-year with Arcadia on my own, and Ren’s people got by. Nobody’s owed anything. That’s the Belt on a good day.", "ending": "good-day" },
+          "declined": { "message": "No harm done. I signed a one-year with Arcadia on my own, and Ren’s people got by. Nobody’s owed anything. That’s the Belt on a good day.", "ending": "good-day" },
           "missed": { "message": "Neither load came. Corvid underbid me for the long contract, and Ren’s gang is down to nine. I’m still flying. Smaller loads, longer hours. Ask me again next season.", "ending": "down-to-nine" }
         },
         {
           "id": "ren-season",
           "sender": "ren",
           "delayDays": 480,
-          "message": "The night gang’s still on. So is Corvid Ice, and they’re pushing their haulers on turnaround until somebody gets hurt. I’m organizing the haulers with the crane crews, one union. I need twelve Mail Pods of ballots carried from Ceres to Vesta, where half the haulers berth. Luz won’t sign anything with Corvid in it. She needs six Pumps from Mars to Ceres to rebuild her own tug and quit them. Pick one. I won’t hold it against you. Much.",
+          "message": "The night gang’s still on. So is Corvid Ice, and they’re pushing their haulers on turnaround until somebody gets hurt. I’m organizing the haulers with the crane crews, one union. I need eight Mail Pods of ballots carried from Ceres to Vesta, where half the haulers berth. Luz has flown Corvid’s ice since she lost Arcadia and won’t sign a card while she does. She needs six Cryopumps from Earth-Luna to Ceres to rebuild her own tug and quit them. Pick one. Pass and the ballots go by liner. I won’t hold it against you. Much.",
           "days": 540,
           "jobs": [
             {
               "id": "ballots", "sender": "ren", "name": "Ballots for the Vesta haulers",
               "origin": "station.ceres-mining-one", "destination": "station.vesta-quiet-works",
-              "commodity": "commodity.mail", "quantity": 12, "payment": 1100, "bonus": 170,
+              "commodity": "commodity.mail", "quantity": 8, "payment": 1100, "bonus": 170,
               "delivered": { "message": "Vesta voted yes, two to one. The haulers and the cranes are one union now. Corvid sent a lawyer and a fruit basket. Luz is still flying their ice, but she signed a card. She calls it insurance.", "next": "strike" }
             },
             {
               "id": "tug-pumps", "sender": "luz", "name": "Pumps for Luz’s tug",
-              "origin": "station.mars-arcadia-exchange", "destination": "station.ceres-mining-one",
-              "commodity": "commodity.pumps", "quantity": 6, "payment": 2300, "bonus": 300,
+              "origin": "station.earth-luna-gateway", "destination": "station.ceres-mining-one",
+              "commodity": "commodity.pumps", "quantity": 6, "payment": 2900, "bonus": 400,
               "delivered": { "message": "Tug’s rebuilt and I quit Corvid over an open channel, which was childish and wonderful. Ren’s ballots went out late and lost at Vesta by eleven votes. He says there’s always next year. He means it, which is the frightening thing about him.", "next": "strike" }
             }
           ],
-          "declined": { "message": "Understood. The ballots go by liner, slower. Luz is still with Corvid. Patience is most of organizing. The rest is coffee.", "ending": "by-liner" },
+          "declined": { "message": "All right. The ballots go by liner, slower. Luz is still with Corvid. Patience is most of organizing. The rest is coffee.", "ending": "by-liner" },
           "missed": { "message": "Nobody came. The ballots are in a locker and Luz is still flying for Corvid. Turnaround’s still too fast. Somebody is going to get hurt. I hope I’m wrong. I’ll write if I am.", "ending": "turnaround" }
         },
         {
           "id": "corvid",
           "sender": "imani",
           "delayDays": 1095,
-          "message": "It’s been three seasons. Corvid Ice holds half the berth windows now. Luz is still hauling under their flag, and Ren has been quietly signing up their crews. Corvid wants ten Water from Ceres to Mars on short notice, through me, and they pay well. Luz wants out from under them: six Bearings from Vesta to Ceres and her own tug flies again. I can clear either. I won’t tell you which is right. I’m just glad to hear the voice.",
+          "message": "It’s been three years. Corvid Ice holds half the berth windows now. Luz is still hauling under their flag, and Ren has been quietly signing up their crews. Corvid wants ten Water from Ceres to Mars on short notice, through me, and they pay well. Luz wants out from under them: six Bearing Sets from Vesta to Ceres and her own tug flies again. I can clear either. Pass and nothing changes for Luz. I won’t tell you which is right. I’m just glad to hear the voice.",
           "days": 600,
           "jobs": [
             {
@@ -352,7 +352,7 @@
               "id": "luz-bearings", "sender": "luz", "name": "Bearings for Luz’s tug",
               "origin": "station.vesta-quiet-works", "destination": "station.ceres-mining-one",
               "commodity": "commodity.bearings", "quantity": 6, "payment": 1200, "bonus": 190,
-              "delivered": { "message": "The bearings went in and my tug flew for the first time in two years. I gave Corvid a week’s notice, which is a week more than they ever gave anybody. Ren bought me a drink and asked me to organize the independents. I said maybe. It wasn’t a maybe.", "next": "strike" }
+              "delivered": { "message": "The bearings went in and my tug flew for the first time in three years. I gave Corvid a week’s notice, which is a week more than they ever gave anybody. Ren bought me a drink and asked me to organize the independents. I said maybe. It wasn’t a maybe.", "next": "strike" }
             }
           ],
           "declined": { "message": "No harm done. Corvid found another hull and Luz is still on their roster. The money’s regular, she says. She said it twice, so I’ve stopped asking.", "ending": "regular-money" },
@@ -362,23 +362,23 @@
           "id": "strike",
           "sender": "ren",
           "delayDays": 900,
-          "message": "We’re out. Crane crews and haulers at every berth on Ceres, and we stay out until Corvid caps turnaround. The picket is on half rations. Eight Food from Earth-Luna to Ceres keeps us out another month. Imani asked a different favor: she can clear one hold through the picket, and a Mars clinic is waiting on twelve Water from Ceres. I agreed to that through my teeth. Only one can land first. If neither comes, we go back on Corvid’s terms.",
+          "message": "We’re out. A brake let go on number four and put a Corvid hauler in the clinic, so crane crews and haulers at every Ceres berth stay out until Corvid caps turnaround. The picket is on half rations. Eight Food from Earth-Luna to Ceres keeps it fed through the next window. Imani asked a different favor: she can clear one hold through the picket, and a Mars clinic is waiting on twelve Water from Ceres. I agreed to that through my teeth. The first load in decides which way this goes. If neither comes, we go back on Corvid’s terms.",
           "days": 720,
           "jobs": [
             {
               "id": "picket-food", "sender": "ren", "name": "Food for the picket line",
               "origin": "station.earth-luna-gateway", "destination": "station.ceres-mining-one",
               "commodity": "commodity.food", "quantity": 8, "payment": 1450, "bonus": 300,
-              "delivered": { "message": "A month became six weeks and Corvid blinked first. Turnaround is capped in the contract, in writing, with my signature under Imani’s. Every gang and hauler who walked out walked back in. That’s the whole job. It always was.", "ending": "walked-back-in" }
+              "delivered": { "message": "We held through the window and Corvid blinked first. Turnaround is capped in the contract, in writing, with my signature under Imani’s. Every gang and hauler who walked out walked back in. That’s the whole job. It always was.", "ending": "walked-back-in" }
             },
             {
               "id": "clinic-water", "sender": "imani", "name": "Clinic water through the picket",
               "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
               "commodity": "commodity.water", "quantity": 12, "payment": 1050, "bonus": 160,
-              "delivered": { "message": "The clinic got its water and the picket opened around you, which I didn’t know a picket could do. The strike settled three weeks later on split terms. Ren and I still argue about whether it was enough. Monthly, over lunch.", "ending": "split-terms" }
+              "delivered": { "message": "The clinic got its water and the picket opened around you, which I didn’t know a picket could do. The strike settled before the season turned, on split terms. Ren and I still argue about whether it was enough. Monthly, over lunch.", "ending": "split-terms" }
             }
           ],
-          "declined": { "message": "Understood. You’ve got a living too. We broke on the fortieth day. Half the crews went back and half went to Vesta. Corvid filled the empty berths with contract haulers. I’m still on the deck. I’m still counting.", "ending": "fortieth-day" },
+          "declined": { "message": "You’ve got a living too. We broke before the season turned. Half the crews went back and half went to Vesta. Corvid filled the empty berths with contract haulers. I’m still on the deck. I’m still counting.", "ending": "season-turned" },
           "missed": { "message": "The strike ended before you answered, on Corvid’s terms, mostly. I’m still on the crane deck, still organizing, still polite to Imani in the canteen. Ask anyone at Ceres about that season. They’ll tell you where they were.", "ending": "that-season" }
         }
       ]

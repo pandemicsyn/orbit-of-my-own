@@ -7,6 +7,8 @@ import Testing
 
 /// Beta 26 personal storylines. The `orbit.` namespace belongs to the game,
 /// so the playable checks install the same document under a rehearsal name.
+/// If the game later bundles `orbit.lives`, disable that copy here so each
+/// captain still receives exactly one life.
 private let rehearsal = "rehearsal.lives"
 private let livesPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
@@ -47,8 +49,8 @@ struct CaptainLife: CustomTestStringConvertible, Sendable {
              endings: ["terrace.declined": "pear-crumble", "terrace.missed": "first-year",
                        "cruise.declined": "chief-of-the-boat", "cruise.missed": "half-built",
                        "four-bells.declined": "saving-the-chair", "four-bells.missed": "next-leave",
-                       "mediator.scanner-boards": "ninth-day", "mediator.aster-cells": "station-kept",
-                       "mediator.declined": "eleven-weeks", "mediator.missed": "the-archive"]),
+                       "mediator.scanner-boards": "same-room", "mediator.aster-cells": "station-kept",
+                       "mediator.declined": "next-season", "mediator.missed": "the-archive"]),
         CaptainLife(arc: "belt", origin: .beltRat, starter: "cicada",
              cast: ["ren": "Ren Dlamini", "luz": "Luz Vega", "imani": "Imani Vale"],
              steps: ["berth-window", "luz-season", "ren-season", "corvid", "strike"], delays: [0, 480, 480, 1_095, 900],
@@ -56,7 +58,7 @@ struct CaptainLife: CustomTestStringConvertible, Sendable {
                        "ren-season.declined": "by-liner", "ren-season.missed": "turnaround",
                        "corvid.declined": "regular-money", "corvid.missed": "the-plate",
                        "strike.picket-food": "walked-back-in", "strike.clinic-water": "split-terms",
-                       "strike.declined": "fortieth-day", "strike.missed": "that-season"]),
+                       "strike.declined": "season-turned", "strike.missed": "that-season"]),
     ]
 }
 
@@ -200,6 +202,7 @@ private func begin(_ life: CaptainLife, seed: UInt64 = 31) throws -> OrderTestRu
     for _ in 0..<12 where run.life?.active == nil { try run.flyPublicJob() }
     let opened = try #require(run.life?.active)
     #expect(run.life?.source.story == life.arc && opened.id == life.steps[0])
+    #expect(opened.openedAt == run.life?.eligibleAt, "The opening letter has no delay of its own")
     #expect(run.state.campaigns.filter { $0.source.namespace == rehearsal }.count == 1)
     return run
 }
@@ -215,8 +218,13 @@ struct CaptainLivesTests {
         #expect(installed.contentPacks.first { $0.id == rehearsal }?.campaigns.map(\.id) == ["family", "watch", "belt"])
 
         var endings = Set<String>(), steps = Set<String>(), jobs = Set<String>()
+        let ports = ["mercury-helios-forge": "Mercury", "venus-aerostat-exchange": "Venus", "earth-luna-gateway": "Earth-Luna",
+                     "mars-arcadia-exchange": "Mars", "ceres-mining-one": "Ceres", "vesta-quiet-works": "Vesta"]
+            .reduce(into: [String: String]()) { $0["station." + $1.key] = $1.value }
         for (arc, life) in zip(pin.campaigns, CaptainLife.all) {
             #expect(arc.id == life.arc)
+            // The engine, not this document, decides how much play comes first.
+            // `begin` keeps earning so the playable checks survive that gate.
             #expect(arc.when == .init(deliveries: nil, origin: life.origin, deliveredLane: nil, award: nil, ending: nil))
             #expect(Dictionary(uniqueKeysWithValues: arc.contacts.map { ($0.id, $0.name) }) == life.cast)
             #expect(arc.steps.map(\.id) == life.steps)
@@ -233,6 +241,16 @@ struct CaptainLivesTests {
                     #expect(catalog.availableVolume(on: vessel, for: CommodityID(rawValue: job.commodity)) / size >= job.quantity,
                             "\(job.id) must fit a stock \(life.starter)")
                     #expect((job.bonus ?? 0) > 0)
+                    // The letter names the load exactly as the freight desk will.
+                    let words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                                 "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"]
+                    let item = try #require(catalog.commodities[CommodityID(rawValue: job.commodity)]?.displayName)
+                    let letter = step.message.lowercased()
+                    #expect(letter.contains("\(words[job.quantity]) \(item.lowercased())"), "\(step.id) must name \(job.quantity) \(item)")
+                    for port in [job.origin, job.destination] {
+                        let name = try #require(ports[port])
+                        #expect(letter.contains(name.lowercased()), "\(step.id) must name \(name) for \(job.id)")
+                    }
                 }
                 let letters = step.outcomes.map(\.message)
                 #expect(Set(letters).count == letters.count)
@@ -255,11 +273,19 @@ struct CaptainLivesTests {
     }
 
     @Test func onlyTheMatchingOriginReceivesALife() throws {
-        for origin in [CaptainOrigin.courier, .dockworker, .corporate] {
+        let catalog = try GameContent.newCareer.catalog.installingContent(livesDocument(namespace: rehearsal))
+        let arcs = try #require(catalog.contentPacks.first { $0.id == rehearsal }?.campaigns)
+        for origin in CaptainOrigin.allCases {
             var run = try OrderTestRun(origin: origin)
-            run.catalog = try run.catalog.installingContent(livesDocument(namespace: rehearsal))
-            for _ in 0..<8 { try run.flyPublicJob() }
-            #expect(run.life == nil, "\(origin)")
+            run.catalog = catalog
+            // As much play as `begin` allows, so a later engine gate can't make this pass vacuously.
+            for _ in 0..<12 where run.life == nil { try run.flyPublicJob() }
+            let owner = CaptainLife.all.first { $0.origin == origin }
+            #expect(run.life?.source.story == owner?.arc, "\(origin)")
+            for arc in arcs {
+                #expect(run.state.qualifies(for: arc, namespace: rehearsal, catalog: run.catalog) == (arc.id == owner?.arc),
+                        "\(origin) and \(arc.id)")
+            }
         }
     }
 
