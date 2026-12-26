@@ -134,10 +134,10 @@ extension ShippingNetwork {
             .init(L.dadBerth, when: .all([own, .acquired(.large), .after(L.dadTradeUp, seasons: 1)]), contact: .dad,
                   variants: [.init("helped-family", when: .completed(.family), message: .init(
                       "Dad", "A bunk, if you have one",
-                      "Kit sent me the registry notice for that {ship}, and I read it twice. I’ve spent my life finding room aboard for other people’s cargo and other people’s kids. So I’m asking a question I never thought I’d ask. The next time the {ship} has a long run and a spare bunk, I’d like it. Not the bridge. A bunk, a window and somebody else’s name on the invoice. You flew our overflow at your own rate when we needed it. I’m not asking for a rate. I’m asking for a berth."))],
+                      "Your {ship} made the registry, and I read the notice twice. I’ve spent my life finding room aboard for other people’s cargo and other people’s kids. So I’m asking a question I never thought I’d ask. The next time the {ship} has a long run and a spare bunk, I’d like it. Not the bridge. A bunk, a window and somebody else’s name on the invoice. You flew our overflow at your own rate when we needed it. I’m not asking for a rate. I’m asking for a berth."))],
                   message: .init(
                       "Dad", "A bunk, if you have one",
-                      "Kit sent me the registry notice for that {ship}, and I read it twice. I’ve spent my life finding room aboard for other people’s cargo and other people’s kids. So I’m asking a question I never thought I’d ask. The next time the {ship} has a long run and a spare bunk, I’d like it. Not the bridge. A bunk, a window and somebody else’s name on the invoice. I offered you a berth once. You said no, and you were right. Kit says it’s your turn to say yes.")),
+                      "Your {ship} made the registry, and I read the notice twice. I’ve spent my life finding room aboard for other people’s cargo and other people’s kids. So I’m asking a question I never thought I’d ask. The next time the {ship} has a long run and a spare bunk, I’d like it. Not the bridge. A bunk, a window and somebody else’s name on the invoice. I offered you a berth once. You said no, and you were right. Kit says it’s your turn to say yes.")),
         ]
 
         let offWatch: [StoryMilestone] = [
@@ -154,7 +154,7 @@ extension ShippingNetwork {
                   message: .init(
                       "Del Ibarra", "Two decks below your terrace",
                       "Tamsin tells me you finally went ashore at Venus. My own terrace is two decks below that one. Thirty years patching sailors, and now I graft pears onto stubborn stock and argue with the gondola crews. If you’re ever ashore again, the coffee on my deck is worse than the terrace and the company is better.")),
-            .init(L.tamsinPapers, when: .all([watch, .received(L.adaCountersigned), strike, .after(L.adaMediator, seasons: 2)]),
+            .init(L.tamsinPapers, when: .all([watch, .received(L.adaCountersigned), strike, .after(L.adaMediator, seasons: 3)]),
                   contact: .tamsin, message: .init(
                 "Tamsin", "Four in the morning, again",
                 "The crews at {port} got their shorter rotation in the end. Suri got a commendation she didn’t want and keeps in a drawer. I still wake at four in the morning, wherever I happen to be sleeping, and lie there counting the watch we used to stand. I don’t know what that means yet. Don’t answer that. Just tell me the gardens were worth it.")),
@@ -182,7 +182,7 @@ extension ShippingNetwork {
             .init(L.watchBerth, when: .all([watch, .acquired(.large), .after(L.tamsinTradeUp, seasons: 1)]), contact: .del,
                   message: .init(
                       "Del Ibarra", "A table you could bolt down",
-                      "Tamsin tells me you’re flying a {ship} now. Big enough for a surgery, I’d think. The Freeport clinic on Callisto has gone a long time without a surgeon, and I still have hands that work. I’m not asking you to change course. If the {ship} is ever out that way with a spare cabin, I’d sit in it with my instruments in my lap.")),
+                      "Tamsin tells me you’re flying a {ship} now. Big enough for a surgery, I’d think. The Freeport clinic on Callisto has gone a long time without a surgeon, and I still have hands that work. I’m not asking you to change course. If the {ship} is ever out that way with a spare cabin, I’d ride along with my instruments in my lap, hold a week of clinics and come home to my pears.")),
         ]
 
         let beltRat: [StoryMilestone] = [
@@ -214,7 +214,7 @@ extension ShippingNetwork {
                 "Saw a {ship} with your registry on the Ceres board and nearly walked into the tram line. The ice lane lost a good small hauler today. Don’t go quiet on channel just because you’ve got more hold. The dispatchers still know your voice, and so do I.")),
             .init(L.renRotation, when: .all([belt, strike, .after(L.renStrike, seasons: 4)]), contact: .ren, message: .init(
                 "Ren Dlamini", "The rotation held",
-                "It’s been years since the cranes stopped at {port}. The shorter rotation held. Half the crews who walked out are foremen now, which means I spend my evenings organizing against people I organized with. That’s the job. I kept the notice from the {headline}. Somebody should remember how it started.")),
+                "It’s been years since that walkout over double shifts at {port}. The crews won their shorter rotation that time. Some of the crane hands from that walkout run crews of their own now, which means I spend my evenings organizing against people who once organized with us. That’s the job. I kept the notice from the {headline}. Somebody should remember how it started.")),
             .init(L.imaniApproach, when: .all([belt, .received(L.luzLane), .called(ceres, season: 6)]), contact: .imani,
                   variants: [.init("vale-shares", when: .completed(.vale), message: .init(
                       "Imani Vale", "After all this time",
@@ -300,14 +300,17 @@ public extension CaptainRecord {
     /// Never announce as coming what had already begun when the letter was
     /// sent. This happens only when content adds a letter to a career that
     /// already remembers the story.
-    private static func lateNews(from sender: String, kind: WorldEventKind) -> CaptainMessage {
-        switch kind {
-        case .strike:
+    private static func lateNews(_ moment: CaptainMoment, from sender: String, kind: WorldEventKind) -> CaptainMessage {
+        switch (moment, kind) {
+        case (CaptainMoment.Letter.adaMediator, .strike):
+            .init(sender, "Late word from {port}",
+                  "The port authority at {port} borrowed me to sit between it and the crane crews, but the walkout over double shifts began {began}, before I could get both sides into one room. {outcome} I’m writing to the old watch late, because some of you fly that way.")
+        case (_, .strike):
             .init(sender, "Late word from {port}",
                   "The crane crews at {port} walked out over double shifts {began}. {outcome} This should have reached you sooner. I wanted you to hear it from me as well as from the Wire.")
         default:
-            .init(sender, "{headline}",
-                  "This is late news, and you’ve likely seen it: {headline} began {began}. I wanted you to hear it from me as well as from the Wire.")
+            .init(sender, "Late news",
+                  "You’ve likely seen it on the Wire already: “{headline}” began {began}. I wanted you to hear it from me too.")
         }
     }
 
@@ -342,10 +345,15 @@ public extension CaptainRecord {
                 case ..<730: "over a year ago"
                 default: "about \(since / 365) years ago"
                 }
-                tokens["outcome"] = sent < event.recoversAt ?? event.endsAt
-                    ? "The cranes are still stopped."
-                    : "The crews have since won a shorter rotation, and the cranes are moving again."
-                if note.text.contains("{lead}") { note = Self.lateNews(from: note.from, kind: event.kind) }
+                // Older memories lack recoversAt; say only what endsAt proves.
+                tokens["outcome"] = if let back = event.recoversAt, sent < back {
+                    "The cranes are still stopped."
+                } else if sent >= event.recoversAt ?? event.endsAt {
+                    "The crews have since won a shorter rotation, and the cranes are moving again."
+                } else {
+                    "The Wire will say when the cranes move again."
+                }
+                if note.text.contains("{lead}") { note = Self.lateNews(moment, from: note.from, kind: event.kind) }
             }
         }
         if let ship = memory?.ship {

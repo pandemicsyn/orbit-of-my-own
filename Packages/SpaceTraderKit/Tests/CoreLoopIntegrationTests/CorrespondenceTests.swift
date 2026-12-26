@@ -340,7 +340,7 @@ struct CorrespondenceTests {
         #expect(!run.record.received(L.dadBerth))
         try run.editions(1)
         let berth = run.text(L.dadBerth)
-        #expect(berth.text.contains("for that Gantry"))
+        #expect(berth.text.contains("Your Gantry made the registry"))
         #expect(berth.text.contains("You said no"))
         // A later medium hull changes neither letter.
         run.state.player.currentStation = rules.earth
@@ -415,9 +415,14 @@ extension CorrespondenceTests {
         var run = try Letters(.offWatch)
         try run.open()
         try run.work { $0.lifetimeJobs >= 3 }
-        _ = try run.until(.strike)
+        let strike = try run.until(.strike)
         try run.editions(2)
+        // She reports the outcome only once the walkout can be over.
+        #expect(!run.record.received(L.tamsinPapers))
+        try run.editions(1)
         #expect(run.record.received(L.tamsinPapers))
+        let papersAt = try #require(run.record.log.first { $0.id == L.tamsinPapers }?.at)
+        #expect(papersAt >= (strike.recoversAt ?? strike.endsAt))
         let papers = run.text(L.tamsinPapers).text
         #expect(papers.contains("shorter rotation") && !papers.contains("I put my papers in"))
         try run.send(.sendPostcard)
@@ -436,10 +441,9 @@ extension CorrespondenceTests {
 }
 
 extension CorrespondenceTests {
-    /// A letter that arrives after the walkout began, as when content adds
-    /// one to a career that already remembers the strike, reports history.
-    @Test(arguments: [30, 400])
-    func aLetterAddedAfterTheWalkoutBeganReportsItAsHistory(_ days: Int) throws {
+    /// A belt career whose registry lacks Ren's strike letters until `at`,
+    /// as when content adds a letter to a career that already remembers it.
+    private func addedLetter(at time: (RememberedEvent) -> GameTime) throws -> (Letters, RememberedEvent) {
         var run = try Letters(.beltRat)
         let full = run.catalog
         run.catalog.registry = MerchantRegistry(
@@ -449,21 +453,41 @@ extension CorrespondenceTests {
             commissions: rules.commissions, builders: rules.builders)
         try run.open()
         let strike = try run.until(.strike)
-        try run.send(.advanceTime(to: strike.startsAt.addingDays(days)))
+        try run.send(.advanceTime(to: time(strike)))
         #expect(!run.record.received(L.renStrike))
         run.catalog = full
         try run.reload()
-        let entry = try #require(run.record.log.first { $0.id == L.renStrike })
-        #expect(entry.at >= strike.startsAt)
+        #expect(run.record.log.first { $0.id == L.renStrike }?.at == time(strike))
+        return (run, strike)
+    }
+
+    /// Once the walkout has begun, the letter reports it as history.
+    @Test(arguments: [false, true])
+    func aLetterAddedAfterTheWalkoutBeganReportsItAsHistory(_ over: Bool) throws {
+        let (run, strike) = try addedLetter { over ? ($0.recoversAt ?? $0.endsAt).addingDays(1) : $0.startsAt.addingDays(30) }
         let letter = run.text(L.renStrike)
         #expect(letter.from == "Ren Dlamini")
-        #expect(letter.text.contains("walked out over double shifts " + (days < 365 ? "\(days) days ago" : "over a year ago")))
-        let ended = run.state.currentTime >= (strike.recoversAt ?? strike.endsAt)
-        #expect(ended == (days == 400))
-        #expect(letter.text.contains(ended ? "shorter rotation" : "still stopped"))
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        let since = (run.state.currentTime.elapsedSeconds - strike.startsAt.elapsedSeconds) / day
+        #expect(letter.text.contains("walked out over double shifts " + (since < 365 ? "\(since) days ago" : "over a year ago")))
+        #expect(letter.text.contains(over ? "shorter rotation" : "still stopped"))
         for word in ["tomorrow", "later today", "starting", "voted to walk out", "We voted"] {
             #expect(!letter.text.contains(word), "\(word)")
         }
+        run.checkRendered()
+    }
+
+    /// Before it begins, the lead counts calendar days and never rounds up.
+    @Test(arguments: [1, 86_400, 86_401])
+    func theLeadNamesTheCalendarDay(_ secondsBefore: Int64) throws {
+        let (run, strike) = try addedLetter { GameTime(elapsedSeconds: $0.startsAt.elapsedSeconds - secondsBefore) }
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        let ahead = strike.startsAt.elapsedSeconds / day - run.state.currentTime.elapsedSeconds / day
+        let phrase = ahead == 0 ? "later today" : ahead == 1 ? "tomorrow" : "in \(ahead) days"
+        #expect(ahead <= 2)
+        let letter = run.text(L.renStrike)
+        #expect(letter.text.contains("double shifts \(phrase).") || letter.text.contains("starting \(phrase)."), "\(letter.text)")
+        #expect(!letter.text.contains("walked out") && !letter.text.contains("in 1 days"))
         run.checkRendered()
     }
 
