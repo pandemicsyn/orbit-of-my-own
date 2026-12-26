@@ -73,11 +73,11 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 
 ## Beta 26 · Careers, relationships & living stories
 
-**What happened to the people I left behind?** Give a captain a reason to check the mail after a long run. The player still decides where to fly, how to make money and which ships to collect. Personal work is optional. A letter can simply be good news.
+**What happened to the people I left behind?** Open the captain’s log with **⌘K**. After six paid trips, once System Wire is live, check [Mail](CAPTAINS_AND_EVENTS.md#mail-from-home) for a request from someone you know. You choose the route and the work. A letter can simply be good news.
 
 ### Three lives at Ceres
 
-Keep the ten portraits, names, callsigns and homeworlds. Give each of the three new starts its own place in the license office, with a ship, a first dispatch and people who will remember the captain. Randomize draws from these same three choices.
+Choose a [background](CAPTAINS_AND_EVENTS.md#captain-registration), any of the ten captain portraits, a name and a callsign. Each new captain has a first dispatch, a ship and people who remember them. **Randomize** draws from the same three backgrounds.
 
 | Origin | Starting ship | A relationship that changes |
 | --- | --- | --- |
@@ -85,20 +85,20 @@ Keep the ten portraits, names, callsigns and homeworlds. Give each of the three 
 | Off Watch | Pelagic Petrel | An Earth-born former Terran Navy sailor has time to visit the gardens of Venus at last. Tamsin and the old watch have plans for civilian life of their own. Help a friend leave the service or keep a promise to someone still on duty. |
 | Belt Rat | Meridian Cicada | The dispatchers know your voice. When the miners, dock crews and buyers disagree, choosing who gets the next shipment can change who has a job at the end of the season. |
 
-Give each background a small recurring cast with its own portraits and manner of speaking. Build an early introduction, a real choice between jobs, a consequence for the people involved and later correspondence that remembers what happened. Let years pass between some letters. A new ship, a shortage or a dock strike can bring a familiar face back. During the same strike the family can have a boat stuck in line, a watchmate can need a mediator moved and a Belt captain can hear from the organizer. Keep the cause and the captain’s part in it clear. A message about an incident long past should read like history.
+The [three stories](Packages/SpaceTraderKit/Sources/GameContent/Resources/CaptainLives.json) contain 15 requests and 30 possible deliveries. Each time, two people have a claim on your hold. Your decisions determine which requests you see next. Even a dock strike means something different to a family skipper, a watchmate and a union organizer. The [people who write to you](ArtSource/Contacts/PROMPTS.md) can get back in touch years later.
 
 ### Work that builds a name
 
-- Let captains earn the former courier’s 15% rate on regular mail, the dock crew’s 20% discount on new parts and Meridian’s 5% discount on new hulls through play. Keep the three earlier careers, terms and benefits on existing licenses. Never pay the same benefit twice.
-- Give Kite, Meridian, Caldera and Pelagic distinctive recurring paid commissions, named contacts and a record of completed work. Earn fitting privileges at specific additional yards. Explain how to qualify, where to go and what the next run can unlock. Respect local stock, equipment compatibility and changes of supplier.
-- Let familiar customers follow up on earlier deliveries. Show personal mail, past choices, outstanding requests and contacts in the captain’s log. Bring the ship, portrait, affected route and price into the decision. Use the existing freight desk and flight planner for work. Keep reading, previewing and committing separate.
-- Recognize a first trade up, loyalty to a builder and a collection spanning the system. Count a model once, including after a trade or buyback. Show lifetime results alongside progress to the next milestone. Continue supporting newly added hulls.
+- Check **People** for returning customers and **Shipbuilders** for [Kite, Meridian, Caldera and Pelagic](CAPTAINS_AND_EVENTS.md#getting-to-know-a-shipyard). Two deliveries for a builder open one new parts counter. Three more open another and a standing account. Dealers still have their territories.
+- Earn 15% more base pay on regular mail, 20% off eligible new parts or 5% off new Meridian hulls. You can earn all three in one career. Earlier licenses keep their terms and each benefit applies once.
+- Compare the cargo, route, deadline and payment in **Mail**. The Wire Inbox estimates the cost of reaching the pickup as well as delivering the load. Plotting a flight leaves the decision open.
+- Check [Accounts → Career](SHIPS_AND_STARLINERS.md#your-merchant-register) for lifetime results, builder milestones and the next hull within reach. A trade-in stays in the register. Buying it back counts as one model.
 
 ### A universe that keeps running
 
-Use the same durable story and freight records for play, save upgrades and time away. Private choices never enter standing orders. Missing a message can change a story without forcing a player to act, cancelling an unrelated order, spending money or blocking a career. Protect signed terms and preserve a record of outcomes after ordinary receipts roll off.
+Standing orders leave personal choices to the captain. A deadline can pass while you are away. The people involved make their own plans and can write to tell you what they did. Your ship keeps looking for the public work you authorized.
 
-Extend the Game Master’s existing campaign tools so authors can introduce contacts and build on career events and prior outcomes. Keep the conditions declarative, validated and testable in a rehearsal. Publish examples for authors. Preserve the captain’s privacy and existing access controls. Personal stories run locally with the agent disconnected.
+Game Masters can [write and rehearse follow-ups](ORBIT_CAMPAIGNS.md#follow-a-captains-own-history) based on paid trips, models collected, jobs for a customer and earlier story endings. The game checks these conditions privately and can run the story with the agent disconnected.
 
 ### Release checks
 
