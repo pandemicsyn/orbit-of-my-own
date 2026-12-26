@@ -3,6 +3,21 @@
 // Each installation names its own solid roots on the unmodified drawing.
 // Two roots on one slot can be on separate forks or paired suspension pins.
 export const fixtures = {
+  shrike: {
+    hatch:[1371,301], socket:[1288,468],
+    horizon:[[955,350],[1150,350]], salon:[[955,350],[1150,350]],
+    freight:[[942,582],[1482,582]], fuel:[[942,582],[1482,582]]
+  },
+  bastion: {
+    hatch:[1210,201], socket:[1685,505],
+    coldDeck:[[580,217],[860,217]], highBay:[[404,214],[579,215],[761,215],[931,215]],
+    freight:[[832,584],[1474,584]], fuel:[[832,584],[1474,584]]
+  },
+  albatross: {
+    hatch:[1411,360], socket:[1757,513],
+    sunfoil:[[922,363],[1259,363]], salon:[[922,363],[1259,363]],
+    freight:[[1071,570],[1557,570]], fuel:[[1071,570],[1557,570]]
+  },
   vesper: {
     hatch:[1232,307], socket:[1617,431],
     dart:[[459,466],[668,466]], longwing:[[461,449],[663,499]],

@@ -43,10 +43,12 @@ try {
       return '<img alt="" src="' + url + '">';
     };
     const yards = Object.entries(Fleet.yards);
+    const builds = Fleet.models.reduce((total,m) => total + Fleet.all(m).length,0);
     const cover = document.createElement('article');
     cover.id = 'fleet';
     cover.innerHTML = '<header><div class="intro"><small>An Orbit of My Own</small><h1>The civilian fleet</h1></div>' +
-      '<div class="datum"><small>Shipyard studies</small><b>15 hulls · 4 builders · 135 configurations</b></div></header>' +
+      '<div class="datum"><small>Shipyard studies</small><b>' + Fleet.models.length + ' hulls · ' + yards.length +
+      ' builders · ' + builds + ' configurations</b></div></header>' +
       '<div id="groups"></div><footer><span>Choose a ship for its cutaway and nine configurations. Lengths are estimates. Profiles are framed individually.</span>' +
       '<b>FLEET INDEX</b></footer>';
     document.body.append(cover);

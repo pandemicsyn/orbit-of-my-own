@@ -9,6 +9,81 @@ const Plates = (() => {
   const rect = (l,t,r,b) => [l,t,r,t,r,b,l,b];
   const room = (title,x,y,width,note) => ({title,x,y,width,note});
   return {
+    shrike: {
+      box:[0,0,2172,724], span:[56,2116],
+      system:'Shoulder rails', utility:'Dispatch shoes',
+      story:'A swept radiator shelters the conversion rails. The clinic cases ride aft beside the captain’s bunk. A second door through the mess opens into the guest cabin.',
+      mounts:[
+        'The short Horizon booster seats against both shoulders. A feed trunk takes four units from the vault below.',
+        'A raised pressure blister fits under the radiator tip. Six units of vault space become a second private berth with its own air return.',
+        'Two drop links engage the square shoes. Express cases slide into the drawer from the pier side.',
+        'Each shoe carries a small bottle. Separate feeds enter the protected underside of the mail vault.'
+      ],
+      horizon:layer('a',[1,1,0,0],[862,291,944,291,966,265,1014,255,1014,198,1290,198,1290,349,1242,378,882,378]),
+      salon:layer('b',[1,1,0,0],[903,269,959,260,1016,250,1016,219,1264,219,1264,374,903,374]),
+      freight:layer('a',[1,1,0,0],[871,594,904,594,904,556,982,556,982,594,1448,594,1448,556,1524,556,1524,594,1552,594,1552,694,871,694]),
+      fuel:layer('b',[1,1,-1,0],rect(798,562,1104,673),rect(1340,562,1652,673)),
+      deck:layer('deck',[1,1,0,0],[584,375,1564,375,1653,385,1701,431,1834,448,1858,483,1774,537,736,537,719,522,644,522,584,461]),
+      rooms:[
+        room('Sterile cases',697,446,276,'Numbered locks seal the clinic cases before the courier takes them aboard. The hatch opens on the far side.'),
+        room('Captain’s bunk',858,448,260,'A reading light, a shelf of dog-eared paperbacks and a deep drawer for a packed bag.'),
+        room('Washroom',987,451,204,'Waste water returns to the recovery loop behind the basin.'),
+        room('Mess',1165,454,364,'The table folds away for the stretchers used on clinic calls. The coffee pot has its own restraint.'),
+        room('Airlock',1366,451,213,'The boarding step stays above the cargo drawer. The cabin ladder is across the passage.'),
+        room('Guest cabin',1504,454,253,'One stock berth forward of the airlock. The Salon adds a second berth up the ladder.'),
+        room('Flight deck',1705,457,375,'The pilot can verify a receipt at the right-hand terminal without giving up the controls.')
+      ]
+    },
+    bastion: {
+      box:[0,0,2164,752], span:[44,2127],
+      system:'Aft load rails', utility:'Keel trunnions',
+      story:'A cage lift serves the forward bank. The captain can walk above both loads, all the way to the bridge ladder, without breaking a single buyer’s seal.',
+      mounts:[
+        'Three compressors share a return manifold on the aft rails. The cold room insulation takes twelve units below.',
+        'Four uprights distribute the extra pallet deck across the load rails. Filled or empty, the frame increases the drive’s fuel bill.',
+        'Two swinging arms carry a removable tray. The outer doors stay accessible with the tray in place.',
+        'Yellow links secure both pressure vessels. A shared copper regulator sits between the two tanks.'
+      ],
+      coldDeck:layer('a',[.988,1,0,0],rect(476,80,991,238)),
+      highBay:layer('b',[.99,1,0,0],rect(369,40,993,238)),
+      freight:layer('a',[.987,1,1,0],[776,610,794,610,794,568,870,568,870,610,1436,610,1436,568,1512,568,1512,730,776,730]),
+      fuel:layer('b',[.986,1,2,0],rect(739,566,1539,727)),
+      deck:layer('deck',[.984,1,2,-3],[935,312,973,307,1851,307,1851,399,1704,409,1704,514,1655,554,956,554,956,400,935,360],rect(1410,154,1601,229)),
+      rooms:[
+        room('Cage lift',1043,468,277,'Two gates, one for each pallet level. A load can change decks without crossing the crew passage.'),
+        room('Watch bunk',1021,343,208,'A spring-mounted bunk over the lift room. A warning light wakes the captain before the doors cycle.'),
+        room('Mess',1231,344,356,'The galley and a bolted table face the inspection walk. The tall lockers next door hold suits and spare filters.'),
+        room('Forward bank',1353,465,421,'Each row has its own seals. Unlock the Ceres consignment and leave the Vesta pallets latched.'),
+        room('Washroom',1492,344,187,'The wet locker is on the clean side of the airlock. Its pressure door keeps grit out of the galley.'),
+        room('Airlock',1712,349,294,'Gloves, helmets and the first aid tin are in reach of the boarding step.'),
+        room('Bridge',1501,193,265,'The wheelhouse stands clear of the forward hatch. A duplicate lift panel shows which doors are sealed.')
+      ]
+    },
+    albatross: {
+      box:[0,0,2172,724], span:[36,2127],
+      system:'Observation terrace', utility:'Vault keel',
+      story:'Two long spars carry the drives away from the sleeping deck. Locked dispatch cases travel below the mess. The terrace takes either a sail cradle or a private gallery.',
+      mounts:[
+        'Two pivot blocks feed sail loads into the terrace beams. The foil folds between the spars before the ship enters port.',
+        'The Salon connects the two guest cabins to a private gallery. Its lift replaces six units in the vault. The ship still carries two guests.',
+        'Each hanger bears a sealed dispatch pannier. The join between them clears the boarding step.',
+        'Double feed lines run forward from the belly tanks inside the fairing. Collar clamps transfer the load to both hanger shoes.'
+      ],
+      sunfoil:layer('a',[.989,1,1,0],[852,117,1359,117,1359,311,1326,336,1326,396,852,396]),
+      salon:layer('b',[1,1,0,0],[818,204,1342,204,1342,395,862,395,818,373]),
+      freight:layer('a',[.98,1,14,0],[932,573,1035,573,1035,547,1117,547,1117,573,1515,573,1515,547,1597,547,1597,573,1700,573,1700,695,932,695]),
+      fuel:layer('b',[1,1,0,0],[869,570,1035,570,1035,548,1117,548,1117,570,1515,570,1515,548,1597,548,1597,570,1704,570,1704,698,869,698]),
+      deck:layer('deck',[1,.85,0,56],[722,425,1255,425,1279,405,1354,405,1371,425,1557,425,1686,458,1686,506,1644,519,1526,519,1503,541,767,541,722,515]),
+      rooms:[
+        room('Mess',821,461,268,'A fruit bowl, two plants and the only table aboard big enough to unfold a chart.'),
+        room('Galley',954,460,214,'An induction plate and two deep lockers carry a month’s provisions for three.'),
+        room('Dispatch vault',878,514,270,'The buyer keeps the second key. Each case stays locked until its destination clears the seal.'),
+        room('Guest berths',1139,461,322,'Two single cabins share the forward ladder to the terrace. Both keep their privacy on a charter.'),
+        room('Stores',1165,514,258,'Water recovery sits between the vault and the dry stores. A floor hatch leads up to the airlock.'),
+        room('Captain’s cabin',1431,460,224,'A short walk from the pilot’s chair. The washroom is one level down.'),
+        room('Flight deck',1573,463,246,'The navigator’s display can follow a moving target for weeks while the captain sleeps.')
+      ]
+    },
     vesper: {
       box:[0,0,2172,760], span:[63,2116],
       system:'Copper service bay', utility:'Twin keel shoes',

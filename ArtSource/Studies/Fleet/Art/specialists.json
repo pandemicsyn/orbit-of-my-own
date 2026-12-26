@@ -1,0 +1,15 @@
+{
+  "inputs": [
+    "SpaceTrader/Assets.xcassets/system.dart.imageset/system_dart.png",
+    "SpaceTrader/Assets.xcassets/system.longwing.imageset/system_longwing.png"
+  ],
+  "prompt": "Create ONE pixel-art inventory atlas for a space trading game. Redraw the supplied game's two inventory exemplars into a new sprite sheet, using only their chunky pixel density, palette, orthographic slight isometric view, bevels, edges and dark navy outline style. Landscape exactly 3 columns × 2 rows of SIX isolated independent full color equipment cutouts. Perfectly transparent background, equal cell widths, every sprite with ample clear space to its neighbors, centered in its cell. No frames, no text, no dividers, no shadows on floor. Worn realistic hard sci-fi hardware with broad simple forms designed to be legible at 48 px. Pale upper left lighting, cool shadows, precise strong stepped pixel art. No alien glyphs. Each icon occupies about 80% of its cell. \nTop left: Horizon, a low elongated single white ceramic axial ion motor with copper cooling vanes, dark graphite protective rings and a vermilion axial stripe, thin cyan slit. Top middle: Salon, an ivory first-class miniature passenger cabin module with small warm golden panoramic strip windows and a red vertical stripe, depicted as a sealed pressure box. Top right: Sunfoil, a compact folded sun sail mechanism with luminous accordion folds of golden triangular foil held between two steep diagonal dark carbon spars on an ivory base hinged at their root. \nBottom left: Cold Deck, a cobalt blue rectangular industrial refrigeration cartridge with stacked pale teal metal heat exchanger fins, 2 silver pipes and yellow corner latches. Bottom middle: High Bay, two tiers of tightly stacked dark blue industrial freight cases in open gray steel frame braces with bright yellow locking pins. Bottom right: one rectangular heirloom brushed brass and charcoal metal shipbuilder's award plate with clipped corners, four small rivets, one raised silver wing badge. All six separate, precise alignment, absolutely no letters, words or numbers. No background, no cast shadow, true alpha.",
+  "cells": [
+    "horizon",
+    "salon",
+    "sunfoil",
+    "coldDeck",
+    "highBay",
+    null
+  ]
+}

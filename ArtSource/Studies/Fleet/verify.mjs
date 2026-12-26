@@ -67,7 +67,8 @@ try {
   await ready();
   const models = await page.evaluate(() => Fleet.models.map(m => m.id));
   assert.equal(await page.textContent('#name'),'Petrel');
-  assert.equal(models.length,15);
+  assert.equal(models.length,18);
+  assert.equal(new Set(models).size,models.length);
   let rooms = 0;
   for (const id of models) {
     await page.locator('[data-ship=' + id + ']').click();
@@ -88,6 +89,7 @@ try {
         expect($('#cost').textContent === Fleet.credits(q.cost),'cost');
         expect(+$('#hold').textContent === q.hold && +$('#fuel').textContent === q.fuel,'capacity');
         expect($('#rate').textContent === q.rate + '%','fuel rate');
+        expect($('#crew').textContent.includes(q.seats ? q.seats + ' passenger' : 'Cargo only'),'cabin capacity');
       }
       click('[data-view=deck]');
       for (const [i,room] of Plates[id].rooms.entries()) {

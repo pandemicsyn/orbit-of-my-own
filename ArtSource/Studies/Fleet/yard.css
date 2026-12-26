@@ -193,9 +193,9 @@ h1 span,h2 span { color:var(--dim); font-size:clamp(14px,1.3vw,18px); font-weigh
 }
 
 @media (min-width:1021px) {
-  #shelf[data-layout=builder] { grid-template-columns:repeat(5,minmax(0,1fr)); gap:18px 14px }
-  #shelf section { grid-column:span var(--count); display:grid; grid-template-columns:repeat(var(--count),minmax(0,1fr)); gap:10px 14px }
-  #shelf section:last-child { grid-column:1 / -1 }
+  #shelf[data-layout=builder] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 14px }
+  #shelf section { display:grid; grid-template-columns:repeat(var(--count),minmax(0,1fr)); gap:10px 14px }
+  #shelf section:nth-child(n+3) { grid-column:1 / -1 }
   #shelf section small { grid-column:1/-1; margin:0 }
   #shelf section [data-profile] { margin:0 }
   #shelf section .portrait { height:clamp(78px,7.2vw,110px) }

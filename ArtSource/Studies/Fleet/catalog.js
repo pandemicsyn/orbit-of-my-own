@@ -22,27 +22,30 @@ const Fleet = (() => {
     }
   };
 
-  function hull(name, builder, role, tier, hold, fuel, seats, price, length, service) {
+  function hull(name, builder, role, tier, hold, fuel, seats, price, length, service, systems = yards[builder].systems) {
     const id = name.toLowerCase();
     return { id, name, builder, role, tier, hold, fuel, seats, price, length, service,
-             yard:yards[builder], systems:['stock', ...yards[builder].systems] };
+             yard:yards[builder], systems:['stock', ...systems] };
   }
   const models = [
     hull('Pipit', 'kite', 'Fast packet', 'starter', 16, 82, 1, 3000, 19, 'Private charters'),
     hull('Swift', 'kite', 'Priority courier', 'small', 14, 94, 1, 23500, 23, 'Sealed mail vault'),
+    hull('Shrike', 'kite', 'Express courier', 'medium', 18, 120, 1, 185000, 30, 'Express post', ['horizon','salon']),
+    hull('Albatross', 'kite', 'Deep-range packet', 'epic', 26, 220, 2, 5000000, 52, 'Diplomatic dispatches', ['sunfoil','salon']),
     hull('Cicada', 'meridian', 'Light freighter', 'starter', 24, 80, 0, 3000, 18, 'Outboard lockers'),
     hull('Mule', 'meridian', 'Small freighter', 'small', 40, 88, 0, 21500, 29, 'Single cargo deck'),
     hull('Caravel', 'meridian', 'Medium freighter', 'medium', 76, 116, 0, 142000, 43, 'Twin cargo decks'),
+    hull('Bastion', 'meridian', 'Line freighter', 'large', 160, 158, 0, 1400000, 64, 'Enclosed freight banks', ['coldDeck','highBay']),
     hull('Petrel', 'pelagic', 'Touring cruiser', 'starter', 20, 108, 1, 3000, 23, 'Private charters'),
     hull('Tern', 'pelagic', 'Starline Shuttle', 'small', 5, 76, 4, 24500, 19, 'Local service only'),
     hull('Manta', 'pelagic', 'Starline Jumper', 'medium', 6, 136, 8, 139000, 34, 'Long-haul service'),
     hull('Skiff', 'pelagic', 'Cold-chain packet', 'medium', 28, 104, 0, 120000, 28, 'Refrigerated hold'),
     hull('Sounding', 'pelagic', 'Outer-system tanker', 'medium', 60, 175, 0, 142000, 45, '36 reserved for cells'),
-    hull('Narwhal', 'pelagic', 'Fast gas carrier', 'large', 112, 204, 0, 510000, 57, '84 reserved for liquids'),
-    hull('Leviathan', 'pelagic', 'Heavy gas carrier', 'epic', 250, 276, 0, 1920000, 88, '210 reserved for liquids'),
+    hull('Narwhal', 'pelagic', 'Fast gas carrier', 'large', 112, 204, 0, 1250000, 57, '84 reserved for liquids'),
+    hull('Leviathan', 'pelagic', 'Heavy gas carrier', 'epic', 250, 276, 0, 5250000, 88, '210 reserved for liquids'),
     hull('Yoke', 'caldera', 'Sling carrier', 'medium', 72, 122, 0, 125000, 37, '48 reserved for machinery'),
-    hull('Gantry', 'caldera', 'Industrial carrier', 'large', 96, 134, 0, 470000, 53, 'Suspended skips'),
-    hull('Massif', 'caldera', 'Deep-space ore hauler', 'epic', 240, 220, 0, 1610000, 78, '216 reserved for ore')
+    hull('Gantry', 'caldera', 'Industrial carrier', 'large', 96, 134, 0, 1000000, 53, 'Suspended skips'),
+    hull('Massif', 'caldera', 'Deep-space ore hauler', 'epic', 240, 220, 0, 4000000, 78, '216 reserved for ore')
   ];
   const byId = Object.fromEntries(models.map(model => [model.id, model]));
   const rig = { starter:[0,0], small:[1600,800], medium:[9200,4800],
@@ -57,6 +60,11 @@ const Fleet = (() => {
     hadal:    { name:'Hadal', type:'Deep range cells', cost:3100, tank:32 },
     forge:    { name:'Forge', type:'Heat recovery', cost:4400, saving:14, wear:1 },
     saddle:   { name:'Saddle', type:'Cargo pods', cost:4800, hold:20 },
+    horizon:  { name:'Horizon', type:'Range drive', cost:16000, hold:-4, tank:40, faster:true },
+    salon:    { name:'Salon', type:'Luxury suite', cost:18000, hold:-6, minimumSeats:2, service:'Luxury charters' },
+    sunfoil:  { name:'Sunfoil', type:'Solar sail', cost:95000, hold:-5, saving:38, slower:true },
+    coldDeck: { name:'Cold Deck', type:'Refrigeration', cost:36000, hold:-12, service:'Refrigerated freight' },
+    highBay:  { name:'High Bay', type:'Dense pallet frame', cost:50000, hold:48, saving:-16 },
     freight:  { name:'Freight rack', short:'Freight', cost:2400, hold:8, tank:-12 },
     fuel:     { name:'Auxiliary tank', short:'Aux tank', cost:2400, hold:-4, tank:18 }
   };
@@ -68,7 +76,8 @@ const Fleet = (() => {
   const credits = n => n.toLocaleString('en-US');
   function effect(part) {
     return [part.hold && signed(part.hold) + ' hold', part.tank && signed(part.tank) + ' fuel',
-            part.saving && '−' + part.saving + '% fuel rate', part.faster && 'Faster',
+            part.saving && signed(-part.saving) + '% fuel rate', part.faster && 'Faster', part.slower && 'Slower',
+            part.minimumSeats && part.minimumSeats + ' seats', part.service,
             part.wear && '−1 wear'].filter(Boolean).join(' · ');
   }
 
@@ -82,6 +91,7 @@ const Fleet = (() => {
       title:[top.cost && top.name, bottom.cost && bottom.short].filter(Boolean).join(' + ') || 'Stock ' + model.name,
       hold:model.hold + (top.hold || 0) + (bottom.hold || 0),
       fuel:model.fuel + (top.tank || 0) + (bottom.tank || 0),
+      seats:Math.max(model.seats, top.minimumSeats || 0),
       rate:100 - (top.saving || 0), hardware, rigging, cost:hardware + rigging
     };
   }

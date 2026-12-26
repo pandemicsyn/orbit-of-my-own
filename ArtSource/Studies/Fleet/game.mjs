@@ -14,8 +14,7 @@ const diagnostics = process.env.FLEET_DIAGNOSTICS;
 const data = src => Object.fromEntries(Object.entries(src).map(([k, url]) =>
   [k, 'data:image/png;base64,' + readFileSync(file(url)).toString('base64')]));
 
-function write(id, type, image) {
-  const name = 'ship.' + id + '.' + type;
+function writeTexture(name, image) {
   const dir = file(atlas + name + '.imageset/');
   const filename = name.replaceAll('.', '_') + '.png';
   mkdirSync(dir, {recursive:true});
@@ -23,6 +22,25 @@ function write(id, type, image) {
   writeFileSync(dir + 'Contents.json', JSON.stringify({
     images:[{filename,idiom:'universal',scale:'1x'}], info:{author:'xcode',version:1}
   }, null, 2) + '\n');
+}
+
+// Inventory cards use their own illustration. Never paste one of these
+// cells onto a hull. The installed part comes from its registered drawing.
+const specialistIcons = ['horizon','salon','sunfoil','coldDeck','highBay'];
+async function writeIcons(page) {
+  const images = await page.evaluate(async ({sheet,count}) => {
+    const source = await ShipArt.loadImage(sheet);
+    const size = 512;
+    if (source.width !== 3*size || source.height !== 2*size) throw Error('Unexpected parts sheet');
+    const tile = ShipArt.canvas(size,size);
+    const ctx = tile.getContext('2d');
+    return Array.from({length:count}, (_,i) => {
+      ctx.clearRect(0,0,size,size);
+      ctx.drawImage(source, i%3*size, Math.floor(i/3)*size, size,size, 0,0,size,size);
+      return tile.toDataURL();
+    });
+  }, {...data({sheet:'Art/specialists.png'}), count:specialistIcons.length});
+  specialistIcons.forEach((key,i) => writeTexture('system.'+key, images[i]));
 }
 
 // Runs offline inside the same canvas renderer as the review plates.
@@ -205,13 +223,15 @@ ${index.map(registration).join('\n\n')}
   const path = file('../../asset-manifest.json');
   const manifest = JSON.parse(readFileSync(path));
   const exports = new Map();
-  for (const {id,w,h,sheet,story,rooms} of index) {
+  for (const {id,w,h,sheet,story,rooms,systems} of index) {
     const prefix = 'ship.'+id+'.';
+    const generationDate = systems.some(part => specialistIcons.includes(part)) ? '2026-12-26'
+      : ['narwhal','leviathan'].includes(id) ? '2026-12-16' : '2026-12-15';
     const add = (type, canvas, source, review) => {
       const key = prefix+type;
       const dest = `SpaceTrader/Assets.xcassets/${key}.imageset/${key.replaceAll('.','_')}.png`;
       exports.set(key, {id:key,category:'ship',canvas:canvas.join('x'),region:'shared',file:dest,
-        source,alphaUsage:'transparent-cutout',status:'in-game',generationDate:['narwhal','leviathan'].includes(id) ? '2026-12-16' : '2026-12-15',
+        source,alphaUsage:'transparent-cutout',status:'in-game',generationDate,
         promptNotes:'ArtSource/Studies/Fleet/README.md',review});
     };
     const stock = {manta:'Archive/Hulls/ship_manta_docked_v2.png', massif:'Archive/Hulls/ship_massif_docked.png',
@@ -222,10 +242,24 @@ ${index.map(registration).join('\n\n')}
     if (id === 'massif') add('landed',[w,h],'ArtSource/Archive/Hulls/ship_massif_landed.png',
       'Empty bin mouths registered to the flight hull for animated loading.');
   }
-  manifest.assets = manifest.assets.filter(a => !exports.has(a.id));
-  const first = manifest.assets.findIndex(a => a.id === 'ship.starliner.docked');
-  manifest.assets.splice(first < 0 ? manifest.assets.length : first,0,...exports.values());
-  writeFileSync(path,JSON.stringify(manifest,null,2)+'\n');
+  const cards = specialistIcons.map(key => ({
+    id:'system.'+key, category:'fitting', canvas:'512x512', region:'shared',
+    file:`SpaceTrader/Assets.xcassets/system.${key}.imageset/system_${key}.png`,
+    source:'ArtSource/Studies/Fleet/Art/specialists.png', alphaUsage:'transparent-cutout',
+    status:'in-game', generationDate:'2026-12-26', promptNotes:'ArtSource/Studies/Fleet/Art/specialists.json',
+    review:'Inventory only. A separate registered assembly fits each supported hull.'
+  }));
+  // Keep older launches in their original groups. The manifest also
+  // contains hand-authored scenery records owned by the port pipeline.
+  const previous = JSON.stringify(manifest.assets);
+  for (const card of cards) exports.set(card.id,card);
+  manifest.assets = manifest.assets.map(asset => {
+    const replacement = exports.get(asset.id);
+    exports.delete(asset.id);
+    return replacement ?? asset;
+  });
+  manifest.assets.push(...exports.values());
+  if (JSON.stringify(manifest.assets) !== previous) writeFileSync(path,JSON.stringify(manifest,null,2)+'\n');
 }
 
 // This path writes one reviewable pack and leaves the factory lineup,
@@ -283,12 +317,13 @@ try {
   }
   const sources = process.argv[2] === '--wire' ? [] :
     await page.evaluate(() => Fleet.models.map(m => [m.id,ShipArt.sources(m.id)]));
+  if (sources.length) await writeIcons(page);
   for (const [id,src] of sources) {
     if (id === 'massif') src.empty='../../Archive/Hulls/ship_massif_landed.png';
     const result = await page.evaluate(extract, {id,input:data(src),guides:!!diagnostics});
-    write(id, 'docked', result.stock);
-    write(id, 'refits', result.refits);
-    if (result.landed) write(id,'landed',result.landed);
+    writeTexture('ship.'+id+'.docked',result.stock);
+    writeTexture('ship.'+id+'.refits',result.refits);
+    if (result.landed) writeTexture('ship.'+id+'.landed',result.landed);
     if (diagnostics) writeFileSync(diagnostics + '/' + id + '-grid.png', bytes(result.guide));
     index.push(result.info);
     console.log(id, result.info.w, result.info.h, '→', ...result.info.sheet);

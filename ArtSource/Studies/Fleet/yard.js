@@ -149,7 +149,6 @@
     $('builder').textContent = ship.yard.name;
     $('name').textContent = ship.name;
     $('role').textContent = ship.role;
-    $('crew').textContent = '1 captain' + (ship.seats ? '  ·  ' + ship.seats + (ship.seats === 1 ? ' passenger' : ' passengers') : '  ·  Cargo only');
     $('service').textContent = ship.service;
     $('price').textContent = 'Hull ' + credits(ship.price) + ' cr';
     const plate = Plates[ship.id];
@@ -326,6 +325,7 @@
   }
 
   function drawDetails(fit, q) {
+    $('crew').textContent = '1 captain  ·  ' + (q.seats ? q.seats + (q.seats === 1 ? ' passenger' : ' passengers') : 'Cargo only');
     for (const key of ['hold','fuel']) {
       $(key).textContent = q[key];
       const delta = q[key] - model[key];
@@ -345,7 +345,9 @@
     }
     details.push('Fuel rate is relative to stock.');
     if (system.wear) details.push('One less wear per trip, with a minimum of one.');
-    if (system.faster) details.push('Dart also shortens flight time.');
+    if (system.faster) details.push(system.name + ' also shortens flight time.');
+    if (system.slower) details.push(system.name + ' lengthens flight time.');
+    if (system.service) details.push(system.service + '.');
     $('invoice').textContent = details.join(' ');
     const {mounts, story} = Plates[model.id];
     const notes = [];

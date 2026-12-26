@@ -10,6 +10,9 @@ const Ceres = (() => {
   // crossheads. X is a fraction of the framed canvas, Y a measured pixel in
   // it. Each head engages the bare frame clear of both possible additions.
   const stands = {
+    shrike:   [859,685, [.300,570],[.817,572]],
+    bastion:  [1110,688,[.174,595],[.324,595],[.786,595]],
+    albatross:[1035,685,[.296,578],[.827,536]],
     vesper:   [901,673, [.279,584],[.811,572]],
     pipit:    [617,689, [.335,613],[.870,616]],
     swift:    [811,685, [.315,570],[.843,580]],

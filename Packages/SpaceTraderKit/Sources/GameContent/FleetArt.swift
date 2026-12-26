@@ -58,6 +58,64 @@ extension ShipDesign.Plan {
         pads: [.init(0.315, 570.0 / 754), .init(0.843, 580.0 / 754)]
     )
 
+    static let shrike = Self(
+        sheet: "ship.shrike.refits", width: 2172, height: 724, span: 2060, metres: 30,
+        story: "A swept radiator shelters the conversion rails. The clinic cases ride aft beside the captain’s bunk. A second door through the mess opens into the guest cabin.",
+        systems: [
+            .horizon: .init("Shoulder rails", "The short Horizon booster seats against both shoulders. A feed trunk takes four units from the vault below.",
+                         roots: [.init(955, 350), .init(1150, 350)], layer: .init(1274, 0, 428, 156, at: 862, 222)),
+            .salon: .init("Shoulder rails", "A raised pressure blister fits under the radiator tip. Six units of vault space become a second private berth with its own air return.",
+                         roots: [.init(955, 350), .init(1150, 350)], layer: .init(0, 162, 361, 130, at: 903, 244))
+        ],
+        utilities: [
+            .freightRack: .init("Dispatch shoes", "Two drop links engage the square shoes. Express cases slide into the drawer from the pier side.",
+                         roots: [.init(942, 582), .init(1482, 582)], layer: .init(361, 162, 667, 123, at: 885, 556)),
+            .auxiliaryTank: .init("Dispatch shoes", "Each shoe carries a small bottle. Separate feeds enter the protected underside of the mail vault.",
+                         roots: [.init(942, 582), .init(1482, 582)], layer: .init(1028, 162, 854, 111, at: 798, 562))
+        ],
+        deck: .init(0, 0, 1274, 162, at: 584, 375),
+        rooms: [
+            .init("Sterile cases", 697, 446, 276, "Numbered locks seal the clinic cases before the courier takes them aboard. The hatch opens on the far side."),
+            .init("Captain’s bunk", 858, 448, 260, "A reading light, a shelf of dog-eared paperbacks and a deep drawer for a packed bag."),
+            .init("Washroom", 987, 451, 204, "Waste water returns to the recovery loop behind the basin."),
+            .init("Mess", 1165, 454, 364, "The table folds away for the stretchers used on clinic calls. The coffee pot has its own restraint."),
+            .init("Airlock", 1366, 451, 213, "The boarding step stays above the cargo drawer. The cabin ladder is across the passage."),
+            .init("Guest cabin", 1504, 454, 253, "One stock berth forward of the airlock. The Salon adds a second berth up the ladder."),
+            .init("Flight deck", 1705, 457, 375, "The pilot can verify a receipt at the right-hand terminal without giving up the controls.")
+        ],
+        berth: .init(859, 685, hatch: (1371.0 / 2172, 301.0 / 724), socket: (1288.0 / 2172, 468.0 / 724)),
+        pads: [.init(0.3, 570.0 / 724), .init(0.817, 572.0 / 724)]
+    )
+
+    static let albatross = Self(
+        sheet: "ship.albatross.refits", width: 2172, height: 724, span: 2091, metres: 52,
+        story: "Two long spars carry the drives away from the sleeping deck. Locked dispatch cases travel below the mess. The terrace takes either a sail cradle or a private gallery.",
+        systems: [
+            .sunfoil: .init("Observation terrace", "Two pivot blocks feed sail loads into the terrace beams. The foil folds between the spars before the ship enters port.",
+                         roots: [.init(922, 363), .init(1259, 363)], layer: .init(0, 0, 504, 262, at: 852, 134)),
+            .salon: .init("Observation terrace", "The Salon connects the two guest cabins to a private gallery. Its lift replaces six units in the vault. The ship still carries two guests.",
+                         roots: [.init(922, 363), .init(1259, 363)], layer: .init(504, 0, 524, 179, at: 818, 216))
+        ],
+        utilities: [
+            .freightRack: .init("Vault keel", "Each hanger bears a sealed dispatch pannier. The join between them clears the boarding step.",
+                         roots: [.init(1071, 570), .init(1557, 570)], layer: .init(0, 538, 754, 131, at: 932, 547)),
+            .auxiliaryTank: .init("Vault keel", "Double feed lines run forward from the belly tanks inside the fairing. Collar clamps transfer the load to both hanger shoes.",
+                         roots: [.init(1071, 570), .init(1557, 570)], layer: .init(0, 262, 807, 140, at: 884, 548))
+        ],
+        deck: .init(0, 402, 964, 136, at: 722, 405),
+        rooms: [
+            .init("Mess", 821, 461, 268, "A fruit bowl, two plants and the only table aboard big enough to unfold a chart."),
+            .init("Galley", 954, 460, 214, "An induction plate and two deep lockers carry a month’s provisions for three."),
+            .init("Dispatch vault", 878, 514, 270, "The buyer keeps the second key. Each case stays locked until its destination clears the seal."),
+            .init("Guest berths", 1139, 461, 322, "Two single cabins share the forward ladder to the terrace. Both keep their privacy on a charter."),
+            .init("Stores", 1165, 514, 258, "Water recovery sits between the vault and the dry stores. A floor hatch leads up to the airlock."),
+            .init("Captain’s cabin", 1431, 460, 224, "A short walk from the pilot’s chair. The washroom is one level down."),
+            .init("Flight deck", 1573, 463, 246, "The navigator’s display can follow a moving target for weeks while the captain sleeps.")
+        ],
+        berth: .init(1035, 685, hatch: (1411.0 / 2172, 360.0 / 724), socket: (1757.0 / 2172, 513.0 / 724)),
+        pads: [.init(0.296, 578.0 / 724), .init(0.827, 536.0 / 724)]
+    )
+
     static let cicada = Self(
         sheet: "ship.cicada.refits", width: 1858, height: 869, span: 1710, metres: 18,
         story: "The captain lives over a pair of projecting cargo lockers. The upper hatch stays free for the crane and the lower rail runs behind both lockers.",
@@ -136,6 +194,35 @@ extension ShipDesign.Plan {
         ],
         berth: .init(924, 680, hatch: (1035.0 / 2178, 213.0 / 758), socket: (1565.0 / 2178, 478.0 / 758)),
         pads: [.init(0.174, 609.0 / 758), .init(0.719, 610.0 / 758)]
+    )
+
+    static let bastion = Self(
+        sheet: "ship.bastion.refits", width: 2164, height: 752, span: 2083, metres: 64,
+        story: "A cage lift serves the forward bank. The captain can walk above both loads, all the way to the bridge ladder, without breaking a single buyer’s seal.",
+        systems: [
+            .coldDeck: .init("Aft load rails", "Three compressors share a return manifold on the aft rails. The cold room insulation takes twelve units below.",
+                         roots: [.init(580, 217), .init(860, 217)], layer: .init(0, 895, 515, 158, at: 476, 80)),
+            .highBay: .init("Aft load rails", "Four uprights distribute the extra pallet deck across the load rails. Filled or empty, the frame increases the drive’s fuel bill.",
+                         roots: [.init(404, 214), .init(579, 215), .init(761, 215), .init(931, 215)], layer: .init(0, 400, 624, 175, at: 369, 63))
+        ],
+        utilities: [
+            .freightRack: .init("Keel trunnions", "Two swinging arms carry a removable tray. The outer doors stay accessible with the tray in place.",
+                         roots: [.init(832, 584), .init(1474, 584)], layer: .init(0, 736, 736, 159, at: 776, 568)),
+            .auxiliaryTank: .init("Keel trunnions", "Yellow links secure both pressure vessels. A shared copper regulator sits between the two tanks.",
+                         roots: [.init(832, 584), .init(1474, 584)], layer: .init(0, 575, 800, 161, at: 739, 566))
+        ],
+        deck: .init(0, 0, 916, 400, at: 935, 154),
+        rooms: [
+            .init("Cage lift", 1043, 468, 277, "Two gates, one for each pallet level. A load can change decks without crossing the crew passage."),
+            .init("Watch bunk", 1021, 343, 208, "A spring-mounted bunk over the lift room. A warning light wakes the captain before the doors cycle."),
+            .init("Mess", 1231, 344, 356, "The galley and a bolted table face the inspection walk. The tall lockers next door hold suits and spare filters."),
+            .init("Forward bank", 1353, 465, 421, "Each row has its own seals. Unlock the Ceres consignment and leave the Vesta pallets latched."),
+            .init("Washroom", 1492, 344, 187, "The wet locker is on the clean side of the airlock. Its pressure door keeps grit out of the galley."),
+            .init("Airlock", 1712, 349, 294, "Gloves, helmets and the first aid tin are in reach of the boarding step."),
+            .init("Bridge", 1501, 193, 265, "The wheelhouse stands clear of the forward hatch. A duplicate lift panel shows which doors are sealed.")
+        ],
+        berth: .init(1110, 688, hatch: (1210.0 / 2164, 201.0 / 752), socket: (1685.0 / 2164, 505.0 / 752)),
+        pads: [.init(0.174, 595.0 / 752), .init(0.324, 595.0 / 752), .init(0.786, 595.0 / 752)]
     )
 
     static let petrel = Self(
