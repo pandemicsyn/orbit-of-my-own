@@ -235,9 +235,10 @@ struct ShipbuilderContacts: View {
     }
 
     /// ⌥1–⌥9 pick a maker from any layout. Like a compact row, they always
-    /// mark it opened; the wide layout ignores `pushed`, and Back returns
-    /// the compact list. Nothing here reads geometry, so a key equivalent
-    /// registered before a resize still opens the maker after it.
+    /// mark it opened; the wide layout ignores `pushed`, so a wide pick opens
+    /// straight to that maker's detail if the window narrows, and Back
+    /// returns to the compact list. Nothing here reads geometry, so a key
+    /// equivalent registered before a resize still opens the maker after it.
     private func shortcuts(_ standings: [BuilderStanding]) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(standings.prefix(9).enumerated()), id: \.element.id) { index, standing in
