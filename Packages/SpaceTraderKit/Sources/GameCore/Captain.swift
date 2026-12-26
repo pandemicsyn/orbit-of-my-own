@@ -279,7 +279,7 @@ extension GameState {
               captain.issued >= .zero, captain.issued <= currentTime,
               captain.log.first.map({ $0.id == .licensed && $0.at == captain.issued && $0.variant == nil }) == true,
               Set(captain.log.map(\.id)).count == captain.log.count,
-              zip(captain.log, captain.log.dropFirst()).allSatisfy({ $0.at <= $1.at }),
+              zip(captain.log, captain.log.dropFirst()).allSatisfy({ $0.at <= $1.at && ($0.season ?? 0) <= ($1.season ?? 0) }),
               captain.log.allSatisfy({ $0.at >= captain.issued && $0.at <= currentTime }),
               (0...captain.log.count).contains(captain.readCount),
               !captain.received(.postcard) || captain.received(registry.postcardPrompt),

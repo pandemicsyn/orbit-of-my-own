@@ -414,7 +414,8 @@ extension CorrespondenceTests {
         #expect(run.record.received(L.tamsinReply))
         // Nothing she writes later says whether she stayed or retired.
         for id in [L.tamsinReply, L.tamsinTradeUp, L.tamsinVenus, L.adaBoard, L.watchBerth] {
-            for word in ["patrol", "locker", "civilian now", "on duty", "retired"] {
+            for word in ["patrol", "locker", "civilian now", "on duty", "retired", "in this service",
+                         "read about them", "decided", "ashore", "aboard her"] {
                 #expect(!(rules.milestone(id).map { ([$0.message] + $0.variants.map(\.message)).contains { $0.text.contains(word) } } ?? false), "\(id.rawValue) \(word)")
             }
         }

@@ -157,7 +157,7 @@ extension ShippingNetwork {
             .init(L.tamsinReply, when: .all([watch, .after(.postcard, seasons: 1)]), contact: .tamsin,
                   message: .init(
                 "Tamsin", "Re: Greetings from Venus",
-                "Your postcard is taped up where I see it every morning, coffee ring and all. Do you know how long a postcard takes to find someone in this service? Long enough that I’d stopped checking the mail bag. The old watch says hello. Whoever has your console now found your gum wrapper in the rail. I told them it’s a tradition.")),
+                "Your postcard is taped up where I see it every morning, coffee ring and all. Do you know how long a postcard takes to find someone who moves as much as I do? Long enough that I’d stopped checking the mail bag. The old watch says hello. Whoever has your console now found your gum wrapper in the rail. I told them it’s a tradition.")),
             .init(L.tamsinTradeUp, when: .all([watch, .acquired(.small)]), contact: .tamsin,
                   message: .init(
                 "Tamsin", "Fleet notice",
@@ -170,11 +170,11 @@ extension ShippingNetwork {
                   ],
                   message: .init(
                 "Tamsin", "The gondolas are still",
-                "The Wire says the Venus cloud lift has stalled. The produce gondolas are grounded above the deck, and Mercury is looking to Earth for its next meal. I keep picturing your terrace above all that stillness. Some of us get to see the gardens, and some of us read about them. Go and look at them for me.")),
+                "The Wire says the Venus cloud lift has stalled. The produce gondolas are grounded above the deck, and Mercury is looking to Earth for its next meal. I keep picturing your terrace above all that stillness, and the gardens waiting for their fruit. Go and look at them for me.")),
             .init(L.adaBoard, when: .all([watch, .after(L.tamsinPapers, seasons: 2), .called(nil, season: 7)]), contact: .ada,
                   message: .init(
                       "Cmdr. Ada Suri", "Still reading the traffic board",
-                      "Your registry came through {home} and you didn’t call. I know because I still read the traffic board. It’s an old habit. They’ve given me a desk with a window and a title with too many words in it. Tamsin says she’ll tell me what she decided once she’s told you. Most of the old watch has scattered. Someone has to mind the board. Call next time.")),
+                      "Your registry came through {home} and you didn’t call. I know because I still read the traffic board. It’s an old habit. They’ve given me a desk with a window and a title with too many words in it. Tamsin writes when she remembers to. Most of the old watch has scattered. Someone has to mind the board. Call next time.")),
             .init(L.watchBerth, when: .all([watch, .acquired(.large), .after(L.tamsinTradeUp, seasons: 1)]), contact: .del,
                   message: .init(
                       "Del Ibarra", "A table you could bolt down",
@@ -311,7 +311,7 @@ public extension CaptainRecord {
             // Counted from the letter, which can arrive after the bulletin.
             let sent = log.first { $0.id == moment }?.at ?? event.announcedAt
             let lead = (event.startsAt.elapsedSeconds - sent.elapsedSeconds) / CoreLoopCommandHandler.gameDaySeconds
-            tokens["lead"] = "\(max(1, lead))"
+            tokens["lead"] = "\(max(2, lead))"
         }
         if let ship = memory?.ship {
             tokens["ship"] = catalog.hulls[ship.hull]?.displayName ?? "new ship"
