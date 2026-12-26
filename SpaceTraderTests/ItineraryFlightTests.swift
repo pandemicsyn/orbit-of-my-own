@@ -2071,7 +2071,11 @@ struct FlightResizeTests {
     private func open(_ store: GameStore, size: CGSize) -> (NSWindow, NSView) {
         let navigation = GameNavigation()
         navigation.reconcile(NavigationContext(store))
-        let host = NSHostingView(rootView: Viewport(store: store, navigation: navigation))
+        return openView(Viewport(store: store, navigation: navigation), size: size)
+    }
+
+    private func openView(_ view: some View, size: CGSize) -> (NSWindow, NSView) {
+        let host = NSHostingView(rootView: view)
         let window = FreeWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
                                 backing: .buffered, defer: false)
         // No open or close animation: while the screen is locked each one stalls and strands a thread.
@@ -2309,5 +2313,59 @@ struct FlightResizeTests {
             #expect(store.voyageDraft == nil, "No plan was made")
             #expect(repository.saved != saved, "The release was saved")
         }
+    }
+}
+
+extension FlightResizeTests {
+    @Test func twoBuyerPreview() async throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try career(SavedCareer()).state
+        let ship = try #require(scenario.initialState.player.activeShip)
+        let model = try #require(scenario.catalog.hulls[ShipHullID(rawValue: "hull.mule")])
+        scenario.initialState.player.ownedShips[ship] = model.stockShip(id: ship, serial: 1)
+        scenario.initialState.board = .posted(for: scenario.initialState, catalog: scenario.catalog)
+        let store = GameStore(scenario: scenario, repository: nil, clock: StillClock(), uptime: { 0 })
+        let navigation = GameNavigation()
+        let layout = StationLayout(size: Self.smallest, sizeClass: .compact, folded: false, largeText: false)
+        let berth = Dock(store: store, station: try #require(store.catalog.stations[ceres]),
+                         ship: try #require(store.state.player.boardedShip), layout: layout,
+                         assistance: nil, show: { _ in }, service: { _ in }, reviewJob: { _ in }, trade: { _ in },
+                         plan: { request in
+                             #expect(request.isEmpty)
+                             navigation.plan(choice: store.proposeVoyage(request))
+                         }, feedback: { _ in })
+        let before = store.state
+        let job = try #require(store.forecasts.jobs.first { $0.offer.lane.id.rawValue == "quiet.coolant" })
+        let plan = try #require(store.state.twoBuyerPlan(for: job.offer, catalog: store.catalog, planner: store.transferPlanner))
+        let terms = NSHostingView(rootView: BuyerTerms(plan: plan, catalog: store.catalog).font(.callout).frame(width: 278))
+        #expect(terms.fittingSize.width == 278 && terms.fittingSize.height > 100)
+        #expect(Set(plan.drops.map(\.offer.commodity)).count == 2)
+        let jobs = FreightJobsView(dock: berth, selected: .constant(job.id))
+        let (window, host) = openView(jobs, size: Self.smallest)
+        defer { window.close() }
+        try assisted { try press("job.pair.find", in: window) }
+        // Let the main actor publish the background search before reading the tree.
+        for _ in 0..<50 {
+            try await Task.sleep(for: .milliseconds(100))
+            var ready = false
+            assisted { ready = find("job.pair.adopt", in: host) != nil }
+            if ready { break }
+        }
+        try assisted {
+            let visible = all(in: host) { _ in true }.compactMap { read($0, "accessibilityLabel") as? String }
+            try #require(find("job.pair.adopt", in: host) != nil, "Visible Jobs controls: \(visible)")
+            #expect(store.state == before)
+            try press("job.pair.adopt", in: window)
+        }
+        #expect(navigation.surface == .planner && navigation.choice == nil)
+        let saved = try #require(store.voyageDraft)
+        #expect(saved.itinerary == plan.itinerary && saved.firstLegJobs == plan.drops.map(\.offer))
+        #expect(store.state.player == before.player && store.state.orders == before.orders)
+        #expect(store.state.board == before.board && store.state.activeJourney == nil)
+        #expect(store.voyageReview()?.quote.legs.count == 2)
+        #expect(store.editVoyage(from: saved) { try $0.updateFirst { $0.fuelReserve = 1 } }.wasAccepted)
+        let edited = store.state
+        #expect(BuyerComparison.adopt(plan, dock: berth) != nil)
+        #expect(store.state == edited)
     }
 }

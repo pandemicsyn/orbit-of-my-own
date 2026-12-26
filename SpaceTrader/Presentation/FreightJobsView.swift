@@ -531,6 +531,17 @@ struct FreightJobsView: View {
                 forecast(plan)
             }
             if dock.guidedJob != job.id { jobAction(job) }
+            if dock.guidedJob != job.id, job.best?.affordable == true, job.loadingIssue == nil,
+               dock.state.orders.active == nil, dock.ship.consignments.isEmpty,
+               dock.state.throughFreightIssue(offer, catalog: dock.catalog) == nil {
+                if dock.store.voyageDraft == nil {
+                    BuyerComparison(dock: dock, offer: offer).id(dock.ship.id)
+                } else {
+                    Text("Two-buyer comparisons start with an empty Flight plan.")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             DockRule()
             VStack(spacing: 5) {
                 FreightPostingLine(offer: offer)
@@ -1086,5 +1097,114 @@ struct CabinPortrait: View {
         .clipShape(ClippedPlate(cut: 5))
         .overlay(ClippedPlate(cut: 5).stroke(PortPalette.seam))
         .accessibilityHidden(true)
+    }
+}
+
+/// A local, opt-in snapshot. Only the explicit Flight button edits the plan.
+struct BuyerComparison: View {
+    let dock: Dock
+    let offer: FreightOffer
+    @State private var searching = false
+    @State private var proposal: TwoBuyerPlan?
+    @State private var notice: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let proposal {
+                BuyerTerms(plan: proposal, catalog: dock.catalog)
+                Button("Plan both in Flight") {
+                    if let issue = Self.adopt(proposal, dock: dock) {
+                        self.proposal = nil
+                        notice = issue
+                    }
+                }
+                .buttonStyle(StationKeyStyle())
+                .accessibilityIdentifier("job.pair.adopt")
+                .consoleHelp("Save both drops and their planned purchases for editing in Flight. Nothing is bought or signed.")
+                Button("Keep browsing") { self.proposal = nil }
+                    .buttonStyle(.console).frame(minHeight: 30)
+                    .consoleHelp("Close the comparison without changing your plan.")
+            } else {
+                Button {
+                    notice = nil
+                    searching = true
+                } label: {
+                    Label(searching ? "Checking routes…" : "Find a second buyer", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                }
+                .buttonStyle(StationKeyStyle(height: 38)).disabled(searching)
+                .accessibilityIdentifier("job.pair.find")
+                .consoleHelp("Compare this job alone with two deliveries from this port. Check both stop orders before buying.")
+                if let notice { Text(notice).foregroundStyle(PortPalette.secondaryInk) }
+            }
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+        .onChange(of: dock.ship) {
+            searching = false
+            proposal = nil
+            notice = nil
+        }
+        .task(id: searching) {
+            guard searching else { return }
+            let state = dock.state, catalog = dock.catalog, planner = dock.store.transferPlanner
+            let search = Task.detached(priority: .userInitiated) { [offer] in
+                state.twoBuyerPlan(for: offer, catalog: catalog, planner: planner)
+            }
+            let result = await withTaskCancellationHandler {
+                await search.value
+            } onCancel: {
+                search.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            searching = false
+            proposal = result
+            if result == nil { notice = "No match in the routes checked with one burn setting. Try another job or mix burns in Flight." }
+        }
+    }
+
+    static func adopt(_ plan: TwoBuyerPlan, dock: Dock) -> String? {
+        dock.store.synchronizeClock()
+        guard dock.state.canAdopt(plan, catalog: dock.catalog, planner: dock.store.transferPlanner) else {
+            return "The ship, plan or quote changed. Check the buyers again."
+        }
+        let draft = VoyageDraft(ship: plan.ship, itinerary: plan.itinerary, revision: 0)
+        if case .rejected(let issue) = dock.store.saveVoyage(draft) { return issue.message }
+        dock.plan(PlannerIntent())
+        return nil
+    }
+}
+
+struct BuyerTerms: View {
+    let plan: TwoBuyerPlan
+    let catalog: GameCatalog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            DockRule()
+            SectionLabel("Two buyers", detail: "Hold \(plan.load)/\(plan.capacity)")
+            ForEach(Array(plan.drops.enumerated()), id: \.offset) { index, drop in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(index + 1) · \(catalog.portName(drop.offer.destination)) · \(drop.payment.credits)").bold()
+                    Text("\(drop.offer.quantity) × \(catalog.good(drop.offer.commodity)) · \(GameTimeText.interval(drop.margin)) to spare")
+                }.accessibilityElement(children: .combine)
+            }
+            if let pickup = plan.itinerary.stops.first {
+                let goods = pickup.purchases.map { "\($0.quantity) × \(catalog.good($0.item))" }
+                Text(goods.isEmpty ? "All cargo aboard" : "To buy · " + goods.joined(separator: ", "))
+            }
+            Text("The second load stays signed aboard after stop 1.").foregroundStyle(PortPalette.secondaryInk)
+            let pair = plan.combined, alone = plan.single
+            let burn = plan.itinerary.stops.first?.burn.rawValue.capitalized ?? ""
+            Text("Both now · \(burn) · \(pair.net.netText) net including \(pair.fuel.credits) fuel").bold()
+            let delta = pair.seconds - alone.seconds
+            Text("\(catalog.portName(plan.selected.destination)) alone now · \(plan.directBurn.rawValue.capitalized) · \(alone.net.netText) net")
+            let gain = Int(clamping: Int128(pair.net) - Int128(alone.net))
+            Text("Change in net \(gain.netText)").bold()
+                .foregroundStyle(gain > 0 && pair.net > 0 ? PortPalette.good : PortPalette.warning)
+            Text("Change in costs \((pair.expense - alone.expense).netText) · \(GameTimeText.interval(abs(delta))) \(delta < 0 ? "faster" : "longer")")
+                .consoleHelp("Costs include delivered cargo at its purchase price, fuel burned and fees. Both plans leave now and keep spare cargo.")
+            Text("Review before departure. Nothing bought or signed.").foregroundStyle(PortPalette.secondaryInk)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("job.pair.terms")
     }
 }
