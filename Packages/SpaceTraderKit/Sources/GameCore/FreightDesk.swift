@@ -324,7 +324,7 @@ public struct FreightDesk: Sendable {
         }
         // Public cabins compete with freight on passenger ships. Private
         // berths still lead with charter work and can take singles in Cabin.
-        if cabins, let hull = catalog.hulls[ship.hull], hull.passengerSeats > (includeSingleSeat ? 0 : 1) {
+        if cabins, let hull = catalog.hulls[ship.hull], hull.passengerSeats(on: ship) > (includeSingleSeat ? 0 : 1) {
             let cabin = PassengerDesk(state: state, catalog: catalog, planner: planner)
             let burns = profiles.filter(hull.burns.contains)
             for offer in cabin.offers where ports.contains(offer.id) {

@@ -480,7 +480,7 @@ extension ScheduledLeg {
             guard let hull = catalog.hulls[ship.hull] else {
                 throw CommandRejection(.incompatibleHull, "This ship can’t carry passengers.")
             }
-            try cabin.check(on: hull, from: origin, to: destination, at: departure)
+            try cabin.check(on: hull, ship: ship, from: origin, to: destination, at: departure)
         }
         if let offer {
             guard offer.hasConsistentTerms, offer.origin == origin, offer.destination == destination, offer.isOpen(at: departure),
@@ -492,6 +492,11 @@ extension ScheduledLeg {
         guard jobs.count <= ScheduledLeg.maximumThroughJobs, Set(jobs.map(\.id)).count == jobs.count,
               !jobs.contains(where: { $0.id == offer?.id }) else {
             throw CommandRejection(.invalidState, "List each through job once, apart from the direct job.")
+        }
+        for job in jobs + (offer.map { [$0] } ?? []) {
+            guard job.lane.accepts(catalog.hulls[ship.hull], on: ship) else {
+                throw CommandRejection(.incompatibleHull, "Required for this job · \(job.lane.requirements(in: catalog))")
+            }
         }
         for job in jobs {
             // Direct-only work keeps its own rules; see `throughFreightIssue`.

@@ -276,7 +276,8 @@ public extension GameState {
         var yards: [BuilderYard] = []
         for (index, earnedRung) in earned.enumerated() {
             for port in earnedRung.yards {
-                let parts = builder.systems.filter { part in
+                let parts = ShipSystem.allCases.filter { part in
+                    guard part.spec.builder == builder else { return false }
                     let network = catalog.builderNetwork(for: part, on: currentTime)
                     return network.open && !network.lost.contains(port)
                 }

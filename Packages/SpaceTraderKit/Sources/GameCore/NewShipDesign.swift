@@ -100,6 +100,16 @@ extension GameCatalog {
     }
 }
 
+extension NewShipDesign {
+    /// Compare the two standard licences. Model-only conversions cannot
+    /// be imported, so they cannot offset an increase in the draft's hold.
+    static func capacityRatio(hold: Int, systems: [ShipSystem], against base: ShipHullDefinition) -> Double {
+        let rack = systems.map(\.spec.hold).max() ?? 0
+        let reference = base.builder.systems.map(\.spec.hold).max() ?? 0
+        return (Double(hold) + Double(rack)) / (Double(base.hold) + Double(reference))
+    }
+}
+
 private extension NewShipDesign {
     func checkPerformance(against base: ShipHullDefinition, list: Int, systems: [ShipSystem]) throws {
         func within(_ value: Int, _ reference: Int, _ delta: Int) -> Bool {
@@ -116,9 +126,7 @@ private extension NewShipDesign {
         // A premium buys extra freight capacity, range or efficiency.
         // Include the biggest licensed rack so a passenger shuttle cannot
         // become a hauler by importing an industrial mount.
-        let largestRack = systems.map(\.spec.hold).max() ?? 0
-        let oldRack = base.systems.map(\.spec.hold).max() ?? 0
-        let capacity = Double(hold + largestRack) / Double(base.hold + oldRack)
+        let capacity = Self.capacityRatio(hold: hold, systems: systems, against: base)
         let efficiency = Double(driveRating) / Double(dryMass) * Double(base.dryMass) / Double(base.driveRating)
         let endurance = Double(tank) / Double(base.tank)
         let premium = Double(price) / Double(list) - 1

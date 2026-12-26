@@ -62,6 +62,9 @@ extension GameState {
             if let item = fit.utility { utility = installation(item, on: ship, at: port, model: model) }
         }
         let preview = fit.applying(to: ship)
+        if let item = ship.consignments.first(where: { !$0.offer.lane.accepts(model, on: preview) }) {
+            throw CommandRejection(.incompatibleHull, "Deliver or release \(item.offer.lane.name) before removing its equipment.")
+        }
         let used = try catalog.checkedVolume(of: ship)
         guard used <= preview.cargoCapacity else {
             throw CommandRejection(.capacityConflict, "Unload \(holdUnits(used - preview.cargoCapacity)) first.")

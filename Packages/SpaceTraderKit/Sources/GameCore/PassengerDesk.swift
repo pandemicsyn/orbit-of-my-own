@@ -28,7 +28,7 @@ public struct PassengerDesk: Sendable {
         self.planner = planner
         let ship = state.player.boardedShip
         let model = ship.flatMap { catalog.hulls[$0.hull] }
-        capacity = model?.passengerSeats ?? 0
+        capacity = ship.flatMap { model?.passengerSeats(on: $0) } ?? 0
         hold = ship.map { catalog.availableVolume(on: $0) } ?? 0
         offers = capacity == 0 ? [] : state.passengerOffers(catalog: catalog).filter {
             model?.localServiceOnly != true || $0.route.service == .local

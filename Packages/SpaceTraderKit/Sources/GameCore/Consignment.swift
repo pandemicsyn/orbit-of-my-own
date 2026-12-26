@@ -410,7 +410,7 @@ extension GameState {
                       offer.lane.id.isValid, offer.origin != offer.destination,
                       catalog.stations[offer.origin]?.marketRules[offer.commodity] != nil,
                       catalog.stations[offer.destination]?.marketRules[offer.commodity] != nil,
-                      catalog.hulls[ship.hull] != nil,
+                      offer.lane.accepts(catalog.hulls[ship.hull], on: ship),
                       ship.lots.allSatisfy({ $0.consignment != item.id || $0.commodity == offer.commodity }),
                       ship.signedQuantity(item.id) == offer.quantity,
                       (try? ship.basis(of: offer.commodity, quantity: offer.quantity, from: .consignment(item.id))) == item.basis

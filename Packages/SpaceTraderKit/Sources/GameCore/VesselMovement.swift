@@ -117,7 +117,7 @@ extension ActiveJourney {
             guard let hull = catalog.hulls[ship.hull],
                   !manifest.sponsored, manifest.contract?.lane.exclusiveCabin != true,
                   flight.arrival == arrivesAt, arrivesAt <= booking.dueAt else { throw invalid }
-            try booking.check(on: hull, from: origin, to: destination, at: departedAt)
+            try booking.check(on: hull, ship: ship, from: origin, to: destination, at: departedAt)
         }
         guard ship.id == self.ship, ship.berth == nil, !id.rawValue.isEmpty,
               departedAt >= .zero, departedAt <= currentTime, currentTime < arrivesAt,

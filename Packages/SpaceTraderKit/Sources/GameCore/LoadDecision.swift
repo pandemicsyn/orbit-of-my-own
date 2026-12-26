@@ -239,7 +239,7 @@ extension FreightDesk {
         let work = scope.jobs == .none ? [] : (jobs ?? self.jobs).filter { scope.admits($0.offer, catalog: catalog) }
         let single = singleLoads(using: work, spot: scope.spot, cabins: scope.cabins != .none,
                                  includeSingleSeat: scope.cabins == .anyBerth, reserve: scope.fuelReserve)
-        let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
+        let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? 0
         let parties = scope.cabins == .anyBerth || (scope.cabins == .shared && seats > 1)
         return scope.mixed && parties ? single + mixedLoads(using: work) : single
     }

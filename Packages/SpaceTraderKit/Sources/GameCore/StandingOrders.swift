@@ -257,7 +257,7 @@ extension OrderRun {
         let issue = CommandRejection(.invalidState, "The captain’s standing orders do not match this ship or port.")
         guard (0..<line.trips).contains(index), state.currentTime <= end,
               line.fuelReserve < vessel.fuelCapacity,
-              line.work != .passengers || (catalog.hulls[vessel.hull]?.passengerSeats ?? 0) > 0 else { throw issue }
+              line.work != .passengers || (catalog.hulls[vessel.hull]?.passengerSeats(on: vessel) ?? 0) > 0 else { throw issue }
         if approving, let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
