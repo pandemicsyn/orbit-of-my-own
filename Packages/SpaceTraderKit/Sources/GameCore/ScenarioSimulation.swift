@@ -92,7 +92,7 @@ public extension GameState {
             // A privately gated campaign has no industrial effect, so it can
             // only touch a route if the captain takes its work. Replaying the
             // live route could expose a signed job or posting it left behind.
-            if known.campaignIsPersonal(source) {
+            if known.campaignIsPrivate(source) {
                 result.warnings?.append("Approved routes are not replayed for a privately gated campaign. It changes no industry, so a route only changes if the captain takes its work.")
             } else {
                 result.orders = try replayOrders(startInDays: startInDays, catalog: known) { state in

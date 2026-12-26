@@ -11,7 +11,9 @@ private let ceres = "station.ceres-mining-one"
 
 /// One private Mars → Ceres errand with three named endings and no
 /// industrial effect, the shape a career-gated continuation must take.
-private func errand(_ id: String, when gate: Object, endings prefix: String = "") -> Object {
+private func errand(_ id: String, when gate: Object, endings prefix: String = "",
+                    from origin: String = mars, to destination: String = ceres,
+                    cargo: String = "commodity.machinery", quantity: Int = 2) -> Object {
     func outcome(_ message: String, _ ending: String) -> Object { ["message": message, "ending": prefix + ending] }
     return [
         "id": id, "title": "A familiar name", "when": gate,
@@ -20,8 +22,8 @@ private func errand(_ id: String, when gate: Object, endings prefix: String = ""
             "id": "letter", "sender": "noor", "days": 240,
             "message": "Heard you were flying again. The shop on Ceres needs two crates of pump parts from Mars.",
             "jobs": [[
-                "id": "parts", "sender": "noor", "name": "Shop spares", "origin": mars, "destination": ceres,
-                "commodity": "commodity.machinery", "quantity": 2, "payment": 900, "bonus": 120,
+                "id": "parts", "sender": "noor", "name": "Shop spares", "origin": origin, "destination": destination,
+                "commodity": cargo, "quantity": quantity, "payment": 900, "bonus": 120,
                 "delivered": outcome("The crates came in on time. Noor bought the round.", "kept")
             ]],
             "declined": outcome("Noor found another ship and said to call when you were back.", "passed"),
@@ -37,44 +39,98 @@ private func pack(_ campaigns: [Object], namespace: String = "ceres.letters", re
     ] as Object)
 }
 
-/// A stand-in for the native personal story at its stable reference. The
-/// engine supplies the real one as a separate native source. Until then the
-/// fixture places it where `GameCatalog.campaign(_:)` can resolve it.
-private func lives(_ base: GameCatalog) throws -> GameCatalog {
-    var document = try #require(JSONSerialization.jsonObject(with: GameContent.familyBusiness()) as? Object)
-    var arc = try #require((document["campaigns"] as? [Object])?.first)
-    var steps = try #require(arc["steps"] as? [Object])
-    var jobs = try #require(steps[0]["jobs"] as? [Object])
-    jobs[0]["delivered"] = ["message": "The pump runs again.", "ending": "repaired"]
-    steps[0]["jobs"] = jobs
-    arc["id"] = "family"
-    arc["steps"] = [steps[0]]
-    document["namespace"] = "orbit.lives"
-    document["title"] = "Under My Own Name"
-    document["campaigns"] = [arc]
-    var catalog = base
-    catalog.contentPacks.append(try ContentPin(JSONSerialization.data(withJSONObject: document)))
-    #expect(catalog.personalStory("family")?.endings == ["repaired", "bridge-loan", "breakers"])
-    return catalog
-}
-
-/// Install beside the stand-in with the same document checks as an import.
-private func admit(_ data: Data, to catalog: GameCatalog) throws -> GameCatalog {
-    guard catalog.contentPacks.contains(where: { $0.id == Campaign.Trigger.personalNamespace }) else {
-        return try catalog.installingContent(data)
-    }
-    let pin = try ContentPin(data)
-    _ = try pin.document.compile(in: catalog)
-    var next = catalog
-    next.contentPacks.append(pin)
-    return next
-}
+private let ceresPort = StationID(rawValue: ceres), marsPort = StationID(rawValue: mars)
 
 private extension OrderTestRun {
+    /// A licensed career with real history: its signed first dispatch, then
+    /// spot trades until the sixth paid trip opens the captain's own letter.
+    static func career(_ origin: CaptainOrigin) throws -> Self {
+        var run = try OrderTestRun(sellSpare: false, origin: origin)
+        let opening = try #require(run.state.firstDispatch(in: run.catalog))
+        let aboard = run.state.player.boardedShip?.cargo[opening.commodity] ?? 0
+        if aboard < opening.quantity {
+            try run.send(.buy(commodity: opening.commodity, quantity: opening.quantity - aboard, station: ceresPort, ship: run.ship))
+        }
+        run.topUp()
+        try run.send(.signAndDepart(offer: opening.id, burnProfile: .economy, ship: run.ship))
+        try run.send(.advanceTime(to: #require(run.state.activeJourney?.arrivesAt)))
+        while run.state.ledger.paidTrips < CaptainLives.paidTripsBeforeMail {
+            try run.spotTrip(to: run.state.player.currentStation == ceresPort ? marsPort : ceresPort)
+        }
+        return run
+    }
+
     /// Restore against the same catalog, as a relaunch of this build would.
     mutating func restore() throws {
         let copy = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(state))
         state = try copy.restored(in: catalog)
+    }
+
+    /// Advance the clock, resuming it first if a letter paused it.
+    mutating func wait(until time: GameTime) throws {
+        if state.isPaused { try send(.setPaused(false)) }
+        try send(.advanceTime(to: time))
+    }
+
+    mutating func topUp() {
+        guard let vessel = state.player.boardedShip, let port = state.player.currentStation,
+              vessel.fuelCapacity > vessel.fuel else { return }
+        _ = try? send(.refuel(units: vessel.fuelCapacity - vessel.fuel, station: port, ship: ship))
+    }
+
+    /// One paid crossing: buy a little of the cheap local good and sell it.
+    mutating func spotTrip(to destination: StationID) throws {
+        if state.isPaused { try send(.setPaused(false)) }
+        let here = try #require(state.player.currentStation)
+        for (item, count) in state.player.boardedShip?.cargo ?? [:] where count > 0 {
+            _ = try? send(.sell(commodity: item, quantity: count, station: here, ship: ship))
+        }
+        topUp()
+        let item = CommodityID(rawValue: here == ceresPort ? "commodity.ore" : "commodity.machinery")
+        try send(.buy(commodity: item, quantity: 3, station: here, ship: ship))
+        for _ in 0..<240 where state.activeJourney == nil {
+            if (try? send(.depart(destination: destination, burnProfile: .economy, ship: ship))) == nil {
+                try send(.advanceTime(to: now.addingDays(1)))
+            }
+        }
+        try send(.advanceTime(to: #require(state.activeJourney?.arrivesAt)))
+        try send(.sell(commodity: item, quantity: 3, station: destination, ship: ship))
+    }
+
+    /// Wait for a personal step to open, reach its pickup and deliver a job.
+    mutating func deliverPersonal(_ story: String, job: String) throws {
+        let arc = try #require(catalog.personalCampaign(story))
+        if let due = state.personalRun(story)?.pending(in: arc)?.date, due > now {
+            try wait(until: due)
+        }
+        let visit = try #require(state.personalRun(story)?.active)
+        let step = try #require(arc.step(visit.id))
+        let index = try #require(step.jobs.firstIndex { $0.id == job })
+        let offer = visit.offers[index]
+        if state.player.currentStation != offer.origin { try spotTrip(to: offer.origin) }
+        if state.isPaused { try send(.setPaused(false)) }
+        for (item, count) in state.player.boardedShip?.cargo ?? [:] where count > 0 && item != offer.commodity {
+            try send(.sell(commodity: item, quantity: count, station: offer.origin, ship: ship))
+        }
+        topUp()
+        try flyResponse(offer)
+        for _ in 0..<60 where state.personalRun(story)?.visits.first(where: { $0.id == visit.id })?.decision == nil {
+            try send(.advanceTime(to: state.activeJourney?.arrivesAt ?? now.addingDays(5)))
+        }
+        #expect(state.personalRun(story)?.visits.first { $0.id == visit.id }?.decision?.job == job)
+    }
+
+    /// Approve any affordable public job at this berth and leave on it.
+    mutating func flyPublicRoute() throws {
+        let desk = FreightDesk(state: state, catalog: catalog, planner: GameTransferPlanner(transferQuoting: DeterministicTransferCalculator()))
+        let plan = try #require(desk.jobs.lazy.filter { $0.offer.eventID == nil }.compactMap(\.best)
+            .first { $0.affordable && $0.forecast.net > 0 })
+        try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
+    }
+
+    mutating func leave() throws {
+        for _ in 0..<120 where state.activeJourney == nil { try send(.advanceTime(to: now.addingDays(1))) }
+        #expect(state.activeJourney != nil)
     }
 
     /// Any water contract to Mars, sized for the ship at the berth.
@@ -108,36 +164,43 @@ private func run(_ id: String, in state: GameState) -> CampaignRun? {
 
 struct CareerConditionTests {
     @Test func privateConditionsAreCheckedAgainstTheCatalogNeverTheCaptain() throws {
-        let base = try lives(GameContent.newCareer.catalog)
+        let base = GameContent.newCareer.catalog
+        #expect(base.personalCampaigns.map(\.id) == ["family", "watch", "belt"])
         let accepted: [Object] = [
             ["paidTrips": 25], ["collected": "hull.mule"], ["commission": ["id": "vale"]],
-            ["commission": ["id": "vale", "deliveries": 3]], ["personal": ["story": "family", "result": "bridge-loan"]],
+            ["commission": ["id": "vale", "deliveries": 3]], ["personal": ["story": "family", "result": "both-boats"]],
+            ["personal": ["story": "belt", "result": "split-terms"], "origin": "beltRat"],
+            ["commission": ["id": "family"], "origin": "ownName"], ["commission": ["id": "vale"], "origin": "beltRat"],
             ["paidTrips": 40, "collected": "hull.cicada", "origin": "beltRat"]
         ]
-        for gate in accepted { _ = try admit(pack([errand("note", when: gate)]), to: base) }
+        for gate in accepted { _ = try base.installingContent(pack([errand("note", when: gate)])) }
         let rejected: [(Object, String)] = [
             (["paidTrips": 0], "paidTrips"), (["paidTrips": 10_001], "paidTrips"),
             (["collected": "hull.invented"], "collected"), (["collected": ""], "collected"),
             (["commission": ["id": "invented"]], "commission.id"),
             (["commission": ["id": "vale", "deliveries": 4]], "commission.deliveries"),
             (["commission": ["id": "finch", "deliveries": 0]], "commission.deliveries"),
-            (["personal": ["story": "rival", "result": "bridge-loan"]], "personal.story"),
-            (["personal": ["story": "watch", "result": "bridge-loan"]], "personal.story"),
+            (["personal": ["story": "rival", "result": "both-boats"]], "personal.story"),
+            (["personal": ["story": "orbit.lives/family", "result": "both-boats"]], "personal.story"),
+            (["personal": ["story": "watch", "result": "both-boats"]], "personal.result"),
             (["personal": ["story": "family", "result": "invented"]], "personal.result"),
+            (["personal": ["story": "family", "result": "both-boats"], "origin": "beltRat"], "when.origin"),
+            (["personal": ["story": "watch", "result": "station-kept"], "origin": "ownName"], "when.origin"),
+            (["commission": ["id": "family"], "origin": "beltRat"], "when.origin"),
             (["collectedHull": "hull.mule"], "when.collectedHull"),
             (["commission": ["id": "vale", "stage": "trusted"]], "commission.stage"),
             (["personal": ["story": "family"]], "personal.result")
         ]
         for (gate, field) in rejected {
             #expect {
-                try admit(pack([errand("note", when: gate)]), to: base)
+                try base.installingContent(pack([errand("note", when: gate)]))
             } throws: { ($0 as? ContentError)?.field.hasSuffix(field) == true }
         }
-        // Without the native story the reference is simply unknown.
+        // Without the native stories the reference is simply unknown.
+        var bare = base
+        bare.lives = nil
         #expect(throws: ContentError.self) {
-            try GameContent.newCareer.catalog.installingContent(pack([
-                errand("note", when: ["personal": ["story": "family", "result": "bridge-loan"]])
-            ]))
+            try bare.installingContent(pack([errand("note", when: ["personal": ["story": "family", "result": "both-boats"]])]))
         }
         // Spoofing the built-in namespace is refused before any condition.
         #expect(throws: ContentError.self) {
@@ -150,18 +213,18 @@ struct CareerConditionTests {
         var steps = try #require(loud["steps"] as? [Object])
         steps[0]["industry"] = ["site": "arcadia.works", "status": "reduced"]
         loud["steps"] = steps
-        #expect { try admit(pack([loud]), to: base) } throws: {
+        #expect { try base.installingContent(pack([loud])) } throws: {
             ($0 as? ContentError)?.field == "campaigns[0].when"
         }
         var chained = loud
         chained["id"] = "sequel"
         chained["when"] = ["ending": ["campaign": "note", "result": "kept"]]
-        #expect { try admit(pack([errand("note", when: ["paidTrips": 10]), chained]), to: base) } throws: {
+        #expect { try base.installingContent(pack([errand("note", when: ["paidTrips": 10]), chained])) } throws: {
             ($0 as? ContentError)?.field == "campaigns[1].when"
         }
         // The same public gate keeps its existing industrial powers.
         loud["when"] = ["deliveries": 1]
-        _ = try admit(pack([loud]), to: base)
+        _ = try base.installingContent(pack([loud]))
 
         // A later revision cannot make a private campaign public, or give
         // a sequel of it an industrial effect, once a revision is installed.
@@ -219,50 +282,76 @@ struct CareerConditionTests {
         #expect(throws: OfflineReconciliationError.self) { try erased.coldLoad() }
     }
 
-    @Test func personalEndingsAndRelationshipsOpenContinuationsOnEveryPath() throws {
-        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
-        game.catalog = try lives(game.catalog)
-        try game.deliverWater()
-        let story = try #require(run("family", in: game.state))
-        #expect(story.source.namespace == "orbit.lives")
-        game.catalog = try admit(pack([
-            errand("loan", when: ["personal": ["story": "family", "result": "bridge-loan"]]),
-            errand("breakers", when: ["personal": ["story": "family", "result": "breakers"]], endings: "b-"),
-            errand("regular", when: ["commission": ["id": "family"], "paidTrips": 2], endings: "r-"),
-            errand("repaired", when: ["personal": ["story": "family", "result": "repaired"]], endings: "f-")
-        ]), to: game.catalog)
-        try game.state.beginCampaigns(catalog: game.catalog)
-        #expect(game.state.campaigns.count == 1)
+    @Test func everyWayABeltStoryEndsOpensOnlyTheContinuationWrittenForIt() throws {
+        var start = try OrderTestRun.career(.beltRat)
+        #expect(start.state.player.currentStation == ceresPort)
+        let letter = try #require(start.state.personalRun("belt")?.active)
+        #expect(letter.id == "berth-window")
+        start.catalog = try start.catalog.installingContent(pack([
+            errand("regular", when: ["personal": ["story": "belt", "result": "regular-money"]], endings: "r-"),
+            errand("plate", when: ["personal": ["story": "belt", "result": "the-plate"]], endings: "p-"),
+            errand("clinic", when: ["personal": ["story": "belt", "result": "split-terms"], "origin": "beltRat"], endings: "c-")
+        ]))
+        try start.state.beginCampaigns(catalog: start.catalog)
+        #expect(start.state.campaigns.map(\.id) == ["orbit.lives/belt"])
+        func letters(_ game: OrderTestRun) -> [String] {
+            game.state.campaigns.filter { !$0.source.isPersonal }.map(\.source.story)
+        }
 
-        var declined = game
-        try declined.send(.declineCampaign(story.id, step: "dry-dock"))
-        #expect(run("loan", in: declined.state)?.eligibleAt == declined.now)
-        #expect(run("breakers", in: declined.state) == nil)
+        // Turning Orla down twice: the corvid offer, then regular money.
+        var declined = start
+        try declined.send(.declineCampaign("orbit.lives/belt", step: "berth-window"))
+        #expect(letters(declined).isEmpty)
+        let arc = try #require(start.catalog.personalCampaign("belt"))
+        let corvid = try #require(declined.state.personalRun("belt")?.pending(in: arc))
+        #expect(corvid.step.id == "corvid")
+        try declined.wait(until: corvid.date)
+        try declined.send(.declineCampaign("orbit.lives/belt", step: "corvid"))
+        #expect(declined.state.personalRun("belt")?.ending(in: declined.catalog) == "regular-money")
+        #expect(letters(declined) == ["regular"])
+        #expect(run("regular", in: declined.state)?.eligibleAt == declined.now)
         try declined.restore()
+        try declined.coldLoad()
 
-        var ignored = game
-        let deadline = try #require(story.active?.deadline)
-        try ignored.send(.advanceTime(to: deadline.addingDays(1)))
-        #expect(run("breakers", in: ignored.state)?.eligibleAt == deadline)
-        #expect(run("loan", in: ignored.state) == nil)
+        // Silence through both deadlines settles the plate, on the second deadline.
+        var ignored = start
+        try ignored.wait(until: letter.deadline)
+        let missed = try #require(ignored.state.personalRun("belt")?.pending(in: arc))
+        try ignored.wait(until: missed.date.addingDays(700))
+        let lapse = try #require(ignored.state.personalRun("belt")?.visits.last?.decision)
+        #expect(lapse.reason == .missed && ignored.state.personalRun("belt")?.ending(in: ignored.catalog) == "the-plate")
+        #expect(letters(ignored) == ["plate"] && run("plate", in: ignored.state)?.eligibleAt == lapse.at)
         try ignored.restore()
 
-        // A second delivery to Mars earns the family's own commission offer.
-        var carried = game
-        let offer = try #require(story.active?.offers.first)
-        for (item, count) in carried.state.player.boardedShip?.cargo ?? [:] where count > 0 && item != offer.commodity {
-            try carried.send(.sell(commodity: item, quantity: count, station: offer.origin, ship: carried.ship))
-        }
-        try carried.flyResponse(offer)
-        try carried.send(.advanceTime(to: carried.now.addingDays(400)))
-        #expect(run("family", in: carried.state)?.ending(in: carried.catalog) == "repaired")
-        #expect(carried.state.captain?.received("family") == false && run("regular", in: carried.state) == nil)
-        let repaired = try #require(run("repaired", in: carried.state))
-        #expect(repaired.eligibleAt == carried.state.campaigns.first?.visits.last?.decision?.at)
+        // Carrying water for Luz three times reaches the split terms.
+        var carried = start
+        try carried.deliverPersonal("belt", job: "luz-water")
+        try carried.deliverPersonal("belt", job: "three-year-ice")
+        #expect(letters(carried).isEmpty)
+        try carried.deliverPersonal("belt", job: "clinic-water")
+        let settled = try #require(carried.state.personalRun("belt")?.visits.last?.decision)
+        #expect(carried.state.personalRun("belt")?.ending(in: carried.catalog) == "split-terms")
+        #expect(carried.state.personalRun("belt")?.visits.map(\.id) == ["berth-window", "luz-season", "strike"])
+        #expect(letters(carried) == ["clinic"] && run("clinic", in: carried.state)?.eligibleAt == settled.at)
+        let live = carried.state
+        try carried.restore()
+        #expect(carried.state == live)
+        try carried.coldLoad()
+        #expect(carried.state == live)
+    }
+
+    @Test func aFamilyRelationshipOpensItsLetterWhenTheRegistryAwardsIt() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        game.catalog = try game.catalog.installingContent(pack([
+            errand("regular", when: ["commission": ["id": "family"], "paidTrips": 2], endings: "r-")
+        ]))
+        try game.deliverWater()
+        try game.spotTrip(to: ceresPort)
+        #expect(game.state.captain?.received("family") == false && run("regular", in: game.state) == nil)
         // An older build without the family letter: the upgrade awards it
         // on load and opens the waiting relationship at that checkpoint.
-        var upgraded = carried
-        let registry = try #require(carried.catalog.registry)
+        var upgraded = game
+        let registry = try #require(game.catalog.registry)
         upgraded.catalog.registry = MerchantRegistry(
             homes: registry.homes, earth: registry.earth, ceres: registry.ceres, venus: registry.venus,
             mail: registry.mail, postcardPrompt: registry.postcardPrompt,
@@ -270,17 +359,56 @@ struct CareerConditionTests {
             commissions: registry.commissions)
         try upgraded.deliverWater()
         #expect(upgraded.state.captain?.received("family") == false && run("regular", in: upgraded.state) == nil)
-        upgraded.catalog = carried.catalog
+        upgraded.catalog = game.catalog
         try upgraded.restore()
         #expect(upgraded.state.captain?.received("family") == true)
         #expect(run("regular", in: upgraded.state)?.eligibleAt == upgraded.now)
         try upgraded.restore()
-        try carried.deliverWater()
-        #expect(carried.state.captain?.received("family") == true)
-        let regular = try #require(run("regular", in: carried.state))
-        #expect(carried.state.captain?.log.first { $0.id == "family" }?.at == regular.eligibleAt)
-        #expect(run("loan", in: carried.state) == nil && run("breakers", in: carried.state) == nil)
-        try carried.restore()
+        // In play, the second delivery to Mars earns it and opens the letter.
+        try game.deliverWater()
+        #expect(game.state.captain?.received("family") == true)
+        let regular = try #require(run("regular", in: game.state))
+        #expect(game.state.captain?.log.first { $0.id == "family" }?.at == regular.eligibleAt)
+        #expect(game.state.personalRuns.isEmpty, "Two paid trips are not yet the captain's own letter.")
+        try game.restore()
+    }
+
+    @Test func anApprovedRouteRehearsesAPrivateCampaignTheSameWhetherItIsSignedOrAbsent() throws {
+        let gate: Object = ["paidTrips": 6, "origin": "beltRat"]
+        let draft = try pack([errand("ore", when: gate, from: ceres, to: mars, cargo: "commodity.ore", quantity: 3)])
+        // A belt captain who qualifies, signs the private job and is flying it.
+        var signed = try OrderTestRun.career(.beltRat)
+        signed.catalog = try signed.catalog.installingContent(draft)
+        try signed.state.beginCampaigns(catalog: signed.catalog)
+        let job = try #require(run("ore", in: signed.state)?.active?.offers.first)
+        try signed.flyResponse(job)
+        try signed.leave()
+        #expect(signed.state.activeJourney?.manifest.contract == job && signed.state.orders.active != nil)
+        // A dockworker who never qualifies, flying an approved public route.
+        var absent = try OrderTestRun.career(.dockworker)
+        absent.catalog = try absent.catalog.installingContent(draft)
+        try absent.state.beginCampaigns(catalog: absent.catalog)
+        #expect(run("ore", in: absent.state) == nil)
+        try absent.flyPublicRoute()
+        try absent.leave()
+        #expect(absent.state.orders.active != nil)
+
+        let revision = try pack([errand("ore", when: gate, from: ceres, to: mars, cargo: "commodity.ore", quantity: 3)], revision: 2)
+        func shape(_ game: OrderTestRun) throws -> (warnings: [String], branches: [String]) {
+            let before = game.state
+            let report = try #require(game.state.simulateContent(revision, catalog: game.catalog).first)
+            #expect(game.state == before)
+            #expect(report.orders == nil)
+            let branches = (report.branches ?? []).map { "\($0.step) \($0.action) \($0.job ?? "-") \($0.ending ?? "-") \($0.warnings)" }
+            return (report.warnings ?? [], branches)
+        }
+        let one = try shape(signed), other = try shape(absent)
+        #expect(one.warnings == other.warnings && one.branches == other.branches)
+        #expect(one.branches.count == 3)
+        #expect(one.warnings.contains { $0.hasPrefix("Approved routes are not replayed") })
+        for leak in ["already started", "signed", "active", "qualif", "eligible", "in flight"] {
+            #expect(!one.warnings.joined().localizedCaseInsensitiveContains(leak))
+        }
     }
 
     @Test func aRehearsalCannotTellWhetherAPrivateGateEverHeld() throws {

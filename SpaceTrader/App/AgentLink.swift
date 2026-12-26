@@ -332,8 +332,8 @@ final class AgentLink {
         let commissions: [Object] = (catalog.registry?.commissions ?? []).map {
             ["id": $0.id.rawValue, "sender": $0.sender, "limit": $0.limit]
         }
-        let lives: [Object] = Campaign.Trigger.personalStories.sorted().compactMap { story in
-            catalog.personalStory(story).map { ["story": story, "title": $0.title, "endings": $0.endings.sorted()] }
+        let lives: [Object] = catalog.personalCampaigns.compactMap { arc in
+            CaptainLives.origins[arc.id].map { ["story": arc.id, "origin": $0.rawValue, "title": arc.title, "endings": arc.endings.sorted()] }
         }
         let packs: [Object] = catalog.currentPacks.map { ["namespace": $0.id, "revision": $0.revision, "enabled": $0.enabled] }
         return OrbitMCP.toolResult([

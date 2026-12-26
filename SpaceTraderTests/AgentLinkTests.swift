@@ -352,7 +352,9 @@ struct AgentLinkTests {
                 let commissions = try #require(visible["commissions"] as? [Object])
                 #expect(commissions.compactMap { $0["id"] as? String } == (store.catalog.registry?.commissions ?? []).map(\.id.rawValue))
                 #expect(commissions.allSatisfy { Set($0.keys) == ["id", "sender", "limit"] })
-                #expect((visible["personalStories"] as? [Object])?.allSatisfy { Set($0.keys) == ["story", "title", "endings"] } == true)
+                let stories = try #require(visible["personalStories"] as? [Object])
+                #expect(stories.compactMap { $0["story"] as? String } == store.catalog.personalCampaigns.map(\.id) && !stories.isEmpty)
+                #expect(stories.allSatisfy { Set($0.keys) == ["story", "origin", "title", "endings"] })
                 let models = try #require(visible["hulls"] as? [Object])
                 #expect(!models.isEmpty)
                 let publicFields = Set(["id", "model", "role", "hold", "tank", "seats", "price", "driveRating", "dryMass",

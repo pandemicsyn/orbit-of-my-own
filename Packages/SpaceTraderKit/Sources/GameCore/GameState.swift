@@ -371,7 +371,7 @@ extension GameState {
             copy.captain?.awardMilestones(at: currentTime, registry: registry)
             // Only a letter first awarded here can open a commission that an
             // installed pack waits for. Saved history was verified above.
-            if copy.captain?.log.count != letters { try copy.beginPersonalCampaigns(catalog: catalog) }
+            if copy.captain?.log.count != letters, !catalog.stories.isEmpty { try copy.beginCampaigns(catalog: catalog) }
         }
         try copy.checkCaptain(catalog: catalog)
         try copy.checkFreightHistory()

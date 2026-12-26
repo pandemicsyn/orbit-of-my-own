@@ -132,10 +132,10 @@ enum WireTool: String, CaseIterable, Sendable {
         var commission = object(["id": id, "deliveries": int(1, 100)], required: ["id"])
         commission["description"] = "A commissions[].id from get_universe. Omit deliveries for an offered relationship. Otherwise 1 to that commission's limit."
         var personal = object([
-            "story": ["type": "string", "enum": Campaign.Trigger.personalStories.sorted()],
+            "story": ["type": "string", "enum": CaptainLives.origins.keys.sorted()],
             "result": id
         ])
-        personal["description"] = "A named ending from personalStories in get_universe."
+        personal["description"] = "A named ending from personalStories in get_universe. Each story belongs to one origin, so a conflicting when.origin is rejected."
         var gate = object([
             "deliveries": int(1, 10_000), "deliveredLane": id,
             "origin": ["type": "string", "enum": CaptainOrigin.allCases.map(\.rawValue)],

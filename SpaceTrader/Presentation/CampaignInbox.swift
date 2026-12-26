@@ -232,7 +232,7 @@ struct CampaignReview: View {
             }
         }
         if let life = arc.when?.personal {
-            let title = catalog.personalStory(life.story)?.title ?? "your personal story"
+            let title = catalog.personalCampaign(life.story)?.title ?? "your personal story"
             terms.append("a specific outcome of \(title)")
         }
         if catalog.isPrivatelyGated(arc) { terms.append("checked privately on this Mac") }

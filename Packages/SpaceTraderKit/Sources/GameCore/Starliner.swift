@@ -296,7 +296,7 @@ extension GameState {
         try advanceDock(to: time, catalog: catalog)
         // A first visit can open a private commission. A later dock advance
         // already rechecked at the arrival instant.
-        try beginPersonalCampaigns(catalog: catalog)
+        if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
         return [.passengerArrived(ticket: ticket.id, destination: ticket.destination, arrivedAt: ticket.arrival)]
     }
 }

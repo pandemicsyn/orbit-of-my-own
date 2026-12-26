@@ -81,13 +81,6 @@ public extension GameState {
 }
 
 extension GameState {
-    /// Recheck introductions after a career fact changed outside a voyage
-    /// settlement or clock advance. Rehearsal catalogs carry no stories.
-    mutating func beginPersonalCampaigns(catalog: GameCatalog) throws {
-        guard !catalog.stories.isEmpty else { return }
-        try beginCampaigns(catalog: catalog)
-    }
-
     func qualifies(for arc: Campaign, namespace: String, catalog: GameCatalog) -> Bool {
         if let rule = arc.when {
             if let count = rule.deliveries, ledger.completedJobs < count { return false }
@@ -114,8 +107,7 @@ extension GameState {
                 }
             }
             if let life = rule.personal, !campaigns.contains(where: {
-                $0.source.namespace == Campaign.Trigger.personalNamespace && $0.source.story == life.story &&
-                    $0.ending(in: catalog) == life.result
+                CaptainLives.owns($0.source) && $0.source.story == life.story && $0.ending(in: catalog) == life.result
             }) { return false }
         }
         return true

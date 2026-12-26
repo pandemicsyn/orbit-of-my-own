@@ -22,11 +22,6 @@ public struct Campaign: Codable, Equatable, Identifiable, Sendable {
         public let commission: Commission?
         public let personal: Personal?
 
-        /// Built-in personal stories that a third-party pack may follow up.
-        public static let personalNamespace = "orbit.lives"
-        public static let personalRevision = 1
-        public static let personalStories: Set<String> = ["family", "watch", "belt"]
-
         /// Conditions about this captain's private career. They never decide
         /// a public industrial change, so the economy can't reveal them.
         public var isPrivate: Bool { paidTrips != nil || collected != nil || commission != nil || personal != nil }
@@ -47,7 +42,7 @@ public struct Campaign: Codable, Equatable, Identifiable, Sendable {
             public let deliveries: Int?
         }
 
-        /// A named ending of one of the built-in personal stories.
+        /// A named ending of a built-in personal arc (`CaptainLives.origins`).
         public struct Personal: Codable, Equatable, Sendable {
             public let story, result: String
         }
@@ -128,14 +123,6 @@ public extension GameCatalog {
         return contentPacks.first {
             $0.id == reference.namespace && $0.revision == reference.revision
         }?.campaigns.first { $0.id == reference.story }
-    }
-
-    /// The built-in personal story a third-party pack may follow up. It is
-    /// resolved only through its stable reference, never a pack lookup.
-    func personalStory(_ story: String) -> Campaign? {
-        guard Campaign.Trigger.personalStories.contains(story) else { return nil }
-        return campaign(StoryReference(namespace: Campaign.Trigger.personalNamespace,
-                                       revision: Campaign.Trigger.personalRevision, story: story))
     }
 }
 

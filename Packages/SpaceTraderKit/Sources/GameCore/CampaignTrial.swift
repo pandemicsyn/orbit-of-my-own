@@ -18,7 +18,7 @@ extension GameState {
     func testCampaign(_ arc: Campaign, source: StoryReference, days: Int, catalog: GameCatalog) throws -> ScenarioReport {
         var rehearsal = self
         var warnings = [String]()
-        let personal = catalog.campaignIsPersonal(source)
+        let personal = catalog.campaignIsPrivate(source)
         if personal {
             // Whether a private gate held must not show in a rehearsal, so
             // answer from the installed definitions alone and always start fresh.
@@ -141,7 +141,7 @@ extension GameCatalog {
     /// Pass `before` to consider only revisions older than the one being
     /// checked, so re-validating an installed revision never inherits a
     /// restriction that a newer one introduced.
-    func personalCampaigns(in namespace: String, adding draft: [Campaign] = [], before revision: Int? = nil) -> Set<String> {
+    func privateCampaigns(in namespace: String, adding draft: [Campaign] = [], before revision: Int? = nil) -> Set<String> {
         let arcs = contentPacks.filter { pin in pin.id == namespace && (revision.map { pin.revision < $0 } ?? true) }
             .flatMap(\.campaigns) + draft
         var found = Set(arcs.filter { $0.when?.isPrivate == true }.map(\.id))
@@ -152,14 +152,14 @@ extension GameCatalog {
         }
     }
 
-    func campaignIsPersonal(_ source: StoryReference) -> Bool {
-        personalCampaigns(in: source.namespace).contains(source.story)
+    func campaignIsPrivate(_ source: StoryReference) -> Bool {
+        privateCampaigns(in: source.namespace).contains(source.story)
     }
 
     /// Whether the review should say a campaign is checked privately.
     public func isPrivatelyGated(_ arc: Campaign) -> Bool {
         contentPacks.contains { pin in
-            pin.campaigns.contains(arc) && personalCampaigns(in: pin.id).contains(arc.id)
+            pin.campaigns.contains(arc) && privateCampaigns(in: pin.id).contains(arc.id)
         }
     }
 

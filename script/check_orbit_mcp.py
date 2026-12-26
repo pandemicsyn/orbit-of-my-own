@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the signed stdio helper from outside the sandbox against a disposable career."""
 
+import copy
 import json
 import pathlib
 import platform
@@ -16,7 +17,7 @@ IDENTIFIER = "com.pandemicsyn.WireQA.An-Orbit-of-My-Own"
 SOCKET = pathlib.Path.home() / "Library/Containers" / IDENTIFIER / "Data/.orbit-wire"
 
 
-def rehearse_skills(call, before):
+def rehearse_skills(call, before, request):
     """Run the standalone skill examples through the real helper without submitting them."""
     skills = ROOT / ".agents/skills"
     foundry = json.loads((skills / "orbit-mcp/references/foundry.json").read_text())
@@ -38,6 +39,38 @@ def rehearse_skills(call, before):
     assert report["viable"] and set(outcomes) == {"green", "lease", "upstairs"}
     assert any(f["canReturn"] and f["net"] > 0 for f in outcomes["green"]["flights"])
     assert all(not b["economy"]["portsWithoutRescue"] for b in outcomes.values())
+    assert call("get_universe") == before
+    rehearse_career_letters(call, before, request, skills)
+
+
+def rehearse_career_letters(call, before, request, skills):
+    """Rehearse private career conditions from catalog facts alone, never this captain's."""
+    private = "Private career conditions are never checked against this captain or awarded in the trial."
+    hull = json.loads((skills / "orbit-game-master/references/familiar-hull.json").read_text())
+    assert call("validate_content", pack=hull)["status"] == "valid"
+    berth, sequel = call("simulate_scenario", pack=hull)["stories"]
+    assert len(berth["branches"]) == 7
+    assert {b["ending"] for b in berth["branches"] if "ending" in b} == {
+        "passed-over", "quiet-season", "crew-first", "buyers-first", "split-shift", "strike-vote"}
+    assert all(b["flights"] for b in berth["branches"] if b["action"] == "delivered")
+    assert all(private in story["warnings"] and "orders" not in story for story in (berth, sequel))
+    # Follow a real ending of a built-in personal story, as listed publicly.
+    lives = {story["story"]: story for story in before["personalStories"]}
+    assert set(lives) == {"family", "watch", "belt"}
+    assert {story["origin"] for story in lives.values()} == {"ownName", "offWatch", "beltRat"}
+    watch = lives["watch"]
+    assert "station-kept" in watch["endings"]
+    visit = copy.deepcopy(hull["campaigns"][1])
+    visit["when"] = {"personal": {"story": "watch", "result": "station-kept"}, "origin": watch["origin"]}
+    letter = dict(copy.deepcopy(hull), namespace="qa.familiar-watch", title="A watch remembered", campaigns=[visit])
+    assert call("validate_content", pack=letter)["status"] == "valid"
+    report = call("simulate_scenario", pack=letter)["stories"][0]
+    assert private in report["warnings"] and "orders" not in report
+    assert {b["ending"] for b in report["branches"] if "ending" in b} == {"remembered", "collection-kept", "asked-after"}
+    # Another origin can never receive that story, so the gate is refused.
+    visit["when"]["origin"] = lives["belt"]["origin"]
+    refused = request("tools/call", dict(name="validate_content", arguments=dict(pack=letter)))
+    assert refused.get("isError") is True and watch["origin"] in refused["content"][0]["text"]
     assert call("get_universe") == before
 
 
@@ -176,7 +209,7 @@ def exercise(binary):
             assert call("get_game_master") == {"active": False, "guestOpen": False}
             denied = request("tools/call", dict(name="commission_episode", arguments=dict(requestId="test", theme="energy")))
             assert denied.get("isError") is True
-            rehearse_skills(call, before)
+            rehearse_skills(call, before, request)
             rehearse_shipyards(call, before, samples, binary)
             rehearse_charter(call, before, samples)
             assert call("validate_content", pack=pack)["status"] == "valid"
@@ -282,7 +315,7 @@ def main():
                 raise RuntimeError("The isolated test did not open its Wire connection")
             if host.wait(timeout=75):
                 raise RuntimeError("The game did not restore and publish the accepted commission")
-        print("All seven tools, the five skill examples, file rehearsal, competing workshop bids and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
+        print("All seven tools, the six skill examples, file rehearsal, competing workshop bids and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
 
 
 if __name__ == "__main__":
