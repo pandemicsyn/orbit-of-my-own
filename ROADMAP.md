@@ -102,7 +102,11 @@ Game Masters can [write and rehearse follow-ups](ORBIT_CAMPAIGNS.md#follow-a-cap
 
 ### Release checks
 
-Follow the three lives through different decisions, including declining a request and returning after a long absence. Check a common world event from each perspective, a later letter, collector progress and an earned fitting away from home. Compare play through a save, a split clock and offline advancement. Restore earlier careers with their benefits, orders, signed jobs and packs. Check that a private offer cannot displace a paying public run. Rehearse an agent-authored continuation and reject invalid references. Compare representative earnings and the cost of trading up. Review the license, portraits and log on a laptop and a large desktop. Ship one Apple silicon Mac beta.
+**Playing a career.** [Each of the 30 deliveries](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/CaptainLifeStoryTests.swift) was reachable in the starter ship in two different worlds. In the [Mac playtest](QA/VoyagePlaytest/README.md#three-origins-beta-26), the sailor turned down both jobs and came back to a letter about the choice. The Belt captain’s clock stayed paused through two years away. The family skipper left the request open, resumed the clock and returned on day 966. The family had made its own decision. Kit had also written about a dock strike at Titan. The captain still had 11,150 cr.
+
+**Earning the rates.** One captain opened a Kite counter on Mars and bought a Dart for 1,850 cr. Fitting the same part from the locker was free. With the Caldera rate, a new one cost 1,480 cr. The Meridian rate left the license threshold intact. At 22 paid trips the dealer refused the sale. At 25 the same captain bought a Cicada for 2,850 cr and reloaded with both ships and 23,914 cr.
+
+**Checking continuity.** Across 52 older saves and 240 further steps, each old offer survived alongside any new personal work. Another 19 runs covering 282 steps kept their financial results. All 32 clock comparisons agreed at the same game time, including the idle time left after an order stopped. The [release checklist](BUILDING.md#beta-26--careers-and-relationships) covers the in-game controls, access permissions and external Game Master rehearsal.
 
 ## After beta 26
 
