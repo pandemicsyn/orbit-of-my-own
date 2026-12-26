@@ -245,6 +245,14 @@ struct FreightJobsView: View {
     /// plan refused it. Shown under the job until another is chosen.
     @State private var removal: (job: String, result: JobRemoval)?
 
+    /// A courier's clinic run should be visible ahead of ordinary mail
+    /// and berth work. Preserve the dispatcher's order within each group.
+    private func specialtyRank(_ lane: FreightLane) -> Int {
+        guard lane.isSpecialist else { return 0 }
+        if lane.requiredHull != nil || lane.requiredCapabilities.contains(.luxuryCabin) { return 3 }
+        return lane.requiredCapabilities.isSubset(of: [.secureMail, .passengerBerth]) ? 1 : 2
+    }
+
     var body: some View {
         let desk = dock.desk
         let featured = dock.featuredOrder?.id
@@ -252,9 +260,7 @@ struct FreightJobsView: View {
             if (a.offer.commission != nil) != (b.offer.commission != nil) { return a.offer.commission != nil }
             if (a.offer.eventID != nil) != (b.offer.eventID != nil) { return a.offer.eventID != nil }
             if (a.id == featured) != (b.id == featured) { return a.id == featured }
-            // Keep the dispatcher's order within each group. The desk has
-            // already filtered out work the fitted ship cannot carry.
-            return a.offer.lane.isSpecialist && !b.offer.lane.isSpecialist
+            return specialtyRank(a.offer.lane) > specialtyRank(b.offer.lane)
         }
         let chosen = jobs.first { $0.id == selected }
         let current = chosen ?? jobs.first
@@ -348,17 +354,19 @@ struct FreightJobsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
                     DockRule()
                 }
-                WorkPane {
-                    if let job = current {
-                        VStack(alignment: .leading, spacing: 0) {
-                            terms(job)
-                            if dock.layout.extended && dock.guidedJob != job.id {
-                                DockRule()
-                                FuelPump(dock: dock)
+                ScrollViewReader { reader in
+                    WorkPane {
+                        if let job = current {
+                            VStack(alignment: .leading, spacing: 0) {
+                                terms(job, reader: reader)
+                                if dock.layout.extended && dock.guidedJob != job.id {
+                                    DockRule()
+                                    FuelPump(dock: dock)
+                                }
                             }
+                        } else {
+                            NextLoads(dock: dock, basis: .hold)
                         }
-                    } else {
-                        NextLoads(dock: dock, basis: .hold)
                     }
                 }.id(current?.id)
                 if let current, dock.guidedJob == current.id {
@@ -463,7 +471,7 @@ struct FreightJobsView: View {
         }
     }
 
-    private func terms(_ job: JobPreview) -> some View {
+    private func terms(_ job: JobPreview, reader: ScrollViewProxy) -> some View {
         let offer = job.offer
         let lane = offer.lane
         return VStack(alignment: .leading, spacing: 10) {
@@ -551,7 +559,9 @@ struct FreightJobsView: View {
                dock.state.orders.active == nil, dock.ship.consignments.isEmpty,
                dock.state.throughFreightIssue(offer, catalog: dock.catalog) == nil {
                 if dock.store.voyageDraft == nil {
-                    BuyerComparison(dock: dock, offer: offer).id(dock.ship.id)
+                    BuyerComparison(dock: dock, offer: offer) {
+                        reader.scrollTo(dock.ship.id, anchor: .top)
+                    }.id(dock.ship.id)
                 } else {
                     Text("Two-buyer comparisons start with an empty Flight plan.")
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -1120,6 +1130,7 @@ struct CabinPortrait: View {
 struct BuyerComparison: View {
     let dock: Dock
     let offer: FreightOffer
+    let reveal: () -> Void
     @State private var searching = false
     @State private var proposal: TwoBuyerPlan?
     @State private var notice: String?
@@ -1154,6 +1165,9 @@ struct BuyerComparison: View {
             }
         }
         .font(.callout).fixedSize(horizontal: false, vertical: true)
+        .onChange(of: proposal != nil) { _, ready in
+            if ready { reveal() }
+        }
         .onChange(of: dock.ship) {
             searching = false
             proposal = nil
