@@ -24,7 +24,7 @@ Choose a [life at Ceres](CAPTAINS_AND_EVENTS.md#captain-registration).
 - **Belt Rat** puts you in a Meridian Cicada with a better rate on Ceres freight.
 
 Open your portrait or press **⌘K** for the captain’s log. Check back after
-six paid trips. A friend might need a berth or a shipment, or just want to
+six paid trips with [System Wire](WORLD_EVENTS.md) live. A friend might need a shipment or just want to
 tell you how things turned out. You decide which jobs to fly. Standing
 orders leave these offers to you.
 

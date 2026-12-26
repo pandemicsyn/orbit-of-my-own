@@ -68,7 +68,7 @@ The Cicada has room for a full coolant order and a little cargo of your own. You
 
 ### Mail from home
 
-Your first dispatch and early introductions can arrive right away. After six [paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), check **⌘K** for a longer story about the people you left behind. [The cast](ArtSource/Contacts/PROMPTS.md) includes old friends, relatives and the people who keep the yards running. A letter can arrive years after the decision that prompted it.
+Your first dispatch and early introductions can arrive right away. Once [System Wire](WORLD_EVENTS.md) is live and you have six [paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), check **⌘K** for a longer story about the people you left behind. Local Belt work counts toward the six, even if you have yet to leave Ceres. [The cast](ArtSource/Contacts/PROMPTS.md) includes old friends, relatives and the people who keep the yards running. A letter can arrive years after the decision that prompted it.
 
 Read as much or as little as you like. Reviewing a job does not sign it. Check the route, load and deadline in the flight planner before you commit. A request can expire while you are away. Your standing orders keep looking for public work and leave personal decisions to you.
 
