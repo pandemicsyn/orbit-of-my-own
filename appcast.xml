@@ -6,6 +6,30 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.26</title>
+            <sparkle:version>602</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.26</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Sat, 26 Dec 2026 06:08:10 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.26</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Careers, relationships &amp; living stories
+
+Dad bought a frame for your first paid invoice. Years later he might have a question about one of the two boats you grew up on.
+
+- Sign on at Ceres as **Under My Own Name**, **Off Watch** or **Belt Rat**. Each start comes with a different ship, first dispatch and circle of friends. Keep your choice of all ten captain portraits.
+- Open the **captain’s log** with **⌘K**. Once System Wire is live and you have six paid trips, look for a request from home. Compare two jobs, turn them down or keep trading. People remember what happened and may write again years later.
+- Get to know the four shipbuilders. Repeated deliveries open parts counters at other stations and can earn better prices on mail, parts and ships.
+- Check **Accounts → Career** for the ships you’ve owned, including any you sold, and the next milestones within reach.
+- Game Masters can rehearse follow-up campaigns tied to career milestones and personal outcomes. The game checks those conditions locally.
+
+**Continuing a career**
+
+Existing licenses keep their benefits, ships and signed work. Standing orders leave personal decisions to you. To try another start alongside your current career, open **Captains** with **⌥⌘K** and choose **New Captain**.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.26/An-Orbit-of-My-Own-0.1.0-beta.26-macOS.dmg" type="application/octet-stream" length="187560497" sparkle:edSignature="AGkLp2L7stjDidC3XIMLZB1YJC+BgR4x4kXxemy5UkEaZFKo8JOSxEDW6+QjvzuR91QE3ii32q3QLWybMJooAw=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.25</title>
             <sparkle:version>500</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.25</sparkle:shortVersionString>
@@ -284,6 +308,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: DUkv5fjp9ZoTJAloyIvsH4AQrHwNAs4A2Qd3TS616vxldA3yyLr6GQVLDviV5RTXV3/QptVsm6aCMr/N5BadCg==
-length: 27575
+edSignature: O0wZe+pKL5noHYjdLkgf1hZTYENoUdHk0wInWHKGjVKZx5TCEEcOSRbUmMBjlelcdv+1HftJlmAZtqMQcZF5BQ==
+length: 29894
 -->
