@@ -368,6 +368,17 @@ struct AgentLinkTests {
                     #expect(entry["requiredPaidTrips"] as? Int == model.tier.qualifyingTrips)
                     #expect(entry["endorsement"] as? String == model.endorsement?.rawValue)
                     #expect(entry["training"] as? String == model.endorsement?.training)
+                    let parts = try #require(entry["parts"] as? [Object])
+                    #expect(parts.compactMap { $0["id"] as? String } == model.systems.map(\.rawValue))
+                    for (part, row) in zip(model.systems, parts) {
+                        let sample = model.stockShip(id: .init(rawValue: "ship.sample"), serial: 1).configured(system: part)
+                        #expect(row["hold"] as? Int == sample.cargoCapacity)
+                        #expect(row["tank"] as? Int == sample.fuelCapacity)
+                        #expect(row["seats"] as? Int == model.passengerSeats(on: sample))
+                        #expect(row["capabilities"] as? [String] == model.capabilities(on: sample).map(\.rawValue).sorted())
+                        #expect(row["fuelSavingPercent"] as? Int == part.spec.saving)
+                        #expect(row["firstRigging"] as? Int == model.rigging(for: nil).system)
+                    }
                     let expected = model.endorsement == nil ? publicFields : publicFields.union(["training", "endorsement"])
                     if let bay = model.bay {
                         #expect(Set(entry.keys) == expected.union(["reservedBay"]))

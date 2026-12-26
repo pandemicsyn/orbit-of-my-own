@@ -272,9 +272,20 @@ final class AgentLink {
                 area["accepts"] = catalog.commodities.keys.filter { catalog.accepts($0, in: bay) }.map(\.rawValue).sorted()
                 record["reservedBay"] = area
             }
+            // Only public specifications. Check a prospective job against
+            // the space left after fitting any part it requires.
+            let stock = model.stockShip(id: .init(rawValue: "ship.catalog"), serial: 1)
             record["parts"] = model.systems.map { part -> Object in
-                ["id": part.rawValue, "price": part.spec.price,
-                 "ports": catalog.suppliers(of: part, for: model, on: now).map(\.rawValue).sorted()]
+                let sample = stock.configured(system: part)
+                return [
+                    "id": part.rawValue, "name": part.spec.name, "price": part.spec.price,
+                    "firstRigging": model.rigging(for: nil).system,
+                    "ports": catalog.suppliers(of: part, for: model, on: now).map(\.rawValue).sorted(),
+                    "hold": sample.cargoCapacity, "tank": sample.fuelCapacity,
+                    "seats": model.passengerSeats(on: sample),
+                    "capabilities": model.capabilities(on: sample).map(\.rawValue).sorted(),
+                    "fuelSavingPercent": part.spec.saving, "effects": part.spec.effects
+                ]
             }
             return record
         }

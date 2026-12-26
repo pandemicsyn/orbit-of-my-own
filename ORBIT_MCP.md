@@ -149,6 +149,8 @@ An order impact comparison for standing instructions includes `windowDays`. It o
 
 ## Propose a permanent market
 
+From beta 27, check the hull’s `parts` in `get_universe` before designing a specialist delivery. Each part lists the resulting hold, tank, seats and capabilities with that system alone, plus its list price, first rigging fee and public suppliers. A negative `fuelSavingPercent` means the ship burns more fuel. A Shrike with a Salon can book two guests but gives up six units of hold. Check that the freight still fits. These figures reveal no captain’s equipment, discounts or stored parts.
+
 From beta 17, each public hull in `get_universe` includes `requiredPaidTrips`, `bridge` and, where needed, `endorsement` and `training`. Respect [the route to that license](SHIP_PROGRESSION.md#collecting-and-qualifying) when authoring new designs. A rehearsal can fly a stock ship for comparison even when the player has yet to qualify. The captain's savings target, title record and personal training counts stay private.
 
 Mac beta.13 adds [industrial charters](ORBIT_SETTLEMENTS.md#the-cold-chain). Check `tools/list` for `industryCharter` and read `get_universe`. The `workshops` array lists fixed mills, `settlements` lists rival bids, `passengerRoutes` gives public demand including next-shift parties, and `starliners` gives scheduled travel without a ship. Each settlement lists its `fullShiftLanes`. Match these IDs against `routes` and check `withdrawn` before suggesting a bulk run. Each market shows cargo size, warehouse target and capacity. Compare `baseSupplyMilliPerDay` and `baseDemandMilliPerDay` with the current rates to distinguish a structural shortage from a temporary event.
