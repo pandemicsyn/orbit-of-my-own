@@ -91,6 +91,10 @@ public extension GameCatalog {
     func openingDispatch(for origin: CaptainOrigin) -> LicenseDispatch? {
         guard let registry, let start = starts[origin],
               let lane = freightLanes.first(where: { $0.id == start.dispatch }) else { return nil }
+        // Mirrors the trade rule in `GameState.premiums(for:)`. At signing no
+        // destination has two deliveries yet and the opening season carries no
+        // market adjustment, so the trade premium is the whole difference.
+        // LicenseOfficeTests compares this quote with the posted offer.
         let premium: FreightPremium? = switch origin {
         case .beltRat where lane.origin == registry.ceres: .minersRate
         case .courier where lane.commodity == registry.mail: .courierRate

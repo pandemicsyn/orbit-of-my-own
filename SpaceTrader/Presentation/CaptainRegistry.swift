@@ -13,6 +13,7 @@ struct CaptainRegistry: View {
     @State private var hints: Bool
     @State private var error: String?
     @FocusState private var focus: Field?
+    @FocusState private var lifeFocus: CaptainOrigin?
     private enum Field { case name, callsign }
 
     init(store: GameStore, registry: MerchantRegistry, captains: CaptainLibrary?, openCaptains: @escaping () -> Void) {
@@ -25,11 +26,8 @@ struct CaptainRegistry: View {
     }
 
     private var earthOnly: Bool { draft.origin == .offWatch }
-    private var license: CaptainLicense {
-        var copy = draft
-        if earthOnly { copy.home = registry.earth }
-        return copy
-    }
+    /// The office's own normalization, so the homeworld shown is the one signed.
+    private var license: CaptainLicense { (try? registry.newCareer(draft)) ?? draft }
     private var starter: ShipState? { store.state.startingShip(for: draft.origin, in: store.catalog) }
     private var wallet: Int { balance(for: draft.origin) }
     private func balance(for origin: CaptainOrigin) -> Int { store.state.player.credits + origin.workingCapital }
@@ -70,7 +68,7 @@ struct CaptainRegistry: View {
                     if let notice = store.persistenceNotice {
                         PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
                     }
-                    if !narrow, proxy.size.height >= max(910, papers + 125),
+                    if !narrow, proxy.size.height >= max(910, papers + 200),
                        let station = store.catalog.stations[registry.ceres],
                        let starter, let hull = store.catalog.hulls[starter.hull] {
                         BerthPanorama(station: station, asset: hull.asset,
@@ -308,17 +306,17 @@ struct CaptainRegistry: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            // Focus follows the selection so Space never re-selects the card left behind.
             .onMoveCommand { direction in
                 let lives = CaptainOrigin.newCareers
-                guard let index = lives.firstIndex(of: draft.origin) else {
-                    draft.origin = lives[0]
-                    return
+                let index = lives.firstIndex(of: lifeFocus ?? draft.origin) ?? 0
+                let next = switch direction {
+                case .left, .up: lives[max(0, index - 1)]
+                case .right, .down: lives[min(lives.count - 1, index + 1)]
+                default: draft.origin
                 }
-                switch direction {
-                case .left, .up: draft.origin = lives[max(0, index - 1)]
-                case .right, .down: draft.origin = lives[min(lives.count - 1, index + 1)]
-                default: break
-                }
+                draft.origin = next
+                if lifeFocus != nil { lifeFocus = next }
             }
         }
         .padding(.horizontal, inset)
@@ -389,13 +387,13 @@ struct CaptainRegistry: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RegistryChoice(selected: chosen))
-        .accessibilityElement(children: .ignore)
+        .focused($lifeFocus, equals: origin)
         .accessibilityLabel(origin.title)
         .accessibilityValue("\(origin.epithet). \(shipName). Opening balance \(money.credits). \(origin.benefit).")
         .accessibilityHint("Selects this life for your license.")
-        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityIdentifier("license.origin.\(origin.rawValue)")
-        .consoleHelp("\(origin.title): \(shipName), \(money.credits) on signing, \(origin.benefit.lowercased(with: nil)).")
+        .consoleHelp("\(origin.title): \(shipName), \(money.credits) on signing. \(origin.benefit).")
     }
 
     /// The selected life in full: history, the people who will write and
