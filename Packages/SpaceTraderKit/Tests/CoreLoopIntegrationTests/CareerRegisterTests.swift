@@ -67,7 +67,7 @@ struct CareerRegisterTests {
             #expect(line.count == 1 && !line.advancing.contains(start.id))
         }
         let service = game.catalog.hulls.values.filter { $0.availability(at: game.now) != .announced }
-        #expect(register.distinction(.baseRegister)?.goal == service.filter(\.isBaseModel).count)
+        #expect(register.distinction(.baseRegister)?.goal == service.filter(\.isFoundingModel).count)
         #expect(register.inService.count == service.count)
         // Nothing is entered at signing, so a new save encodes as before.
         #expect(game.honors == nil)
@@ -141,7 +141,7 @@ struct CareerRegisterTests {
         var library = try game.catalog.installingContent(GameContent.northlight(), at: game.now)
         library = try library.installingContent(GameContent.lastCaravel(), at: game.now)
         game.catalog = library
-        let added = library.hullsByPrice.filter { !$0.isBaseModel }
+        let added = library.hullsByPrice.filter { !$0.isFoundingModel }
         #expect(!added.isEmpty)
         let launches = added.compactMap { $0.introduction?.launch ?? $0.production?.launch }
         let launch = try #require(launches.max())
@@ -191,7 +191,7 @@ struct CareerRegisterTests {
         var library = try game.catalog.installingContent(GameContent.northlight(), at: game.now)
         library = try library.installingContent(GameContent.lastCaravel(), at: game.now)
         game.catalog = library
-        let added = library.hullsByPrice.filter { !$0.isBaseModel }
+        let added = library.hullsByPrice.filter { !$0.isFoundingModel }
         let launches = added.compactMap { $0.introduction?.launch ?? $0.production?.launch }
         try game.send(.advanceTime(to: try #require(launches.max()).addingDays(1)))
         let kept: [CareerDistinctionKey] = [.firstTradeUp, .everyBand, .everyYard, .baseRegister] + lines
@@ -263,6 +263,57 @@ struct CareerRegisterTests {
         game.own("caravel", serial: 82)
         let line = try #require(game.register.distinction(.builderLine(.meridian)))
         #expect(!line.isEarned && line.remaining == 1)
+    }
+
+    @Test func aLaterNativeFactoryHullKeepsTheFoundingEntryAcrossARestore() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        let founding = game.catalog.hullsByPrice.filter(\.isFoundingModel)
+        #expect(Set(founding.map(\.id)) == FoundingEdition.models)
+        #expect(founding.allSatisfy { $0.introduction == nil && !$0.isSuccessor })
+        for hull in founding { game.state.recordPurchase(hull.id, catalog: game.catalog) }
+        let entered = try #require(game.register.distinction(.baseRegister))
+        #expect(entered.isEarned && entered.earnedAt == game.now)
+
+        // A later release adds a factory hull of its own: no pack, no series.
+        let pipit = try #require(game.catalog.hulls[.pipit])
+        let native = ShipHullDefinition(
+            id: .init(rawValue: "hull.later-kite"), displayName: "Later Kite", builder: .kite, tier: .small,
+            role: "Courier", hold: 18, tank: 90, price: 30_000, dealers: pipit.dealers, burns: pipit.burns,
+            dryMass: pipit.dryMass, driveRating: pipit.driveRating, coastBias: pipit.coastBias,
+            expressCost: pipit.expressCost, asset: pipit.asset, design: pipit.design
+        )
+        #expect(native.introduction == nil && !native.isSuccessor && !native.isFoundingModel)
+        var later = game.catalog
+        later.hulls[native.id] = native
+        game.catalog = later
+        let restored = try game.sleep(0).state
+        try restored.checkCaptain(catalog: later)
+
+        let register = restored.careerRegister(in: later)
+        let base = try #require(register.distinction(.baseRegister))
+        #expect(base.isEarned && base.earnedAt == entered.earnedAt && base.goal == founding.count && base.advancing.isEmpty)
+        let all = try #require(register.distinction(.fullRegister))
+        #expect(!all.isEarned && all.advancing == [native.id] && all.goal == founding.count + 1)
+        let kite = try #require(register.distinction(.builderLine(.kite)))
+        #expect(kite.isEarned && kite.outgrown && kite.advancing == [native.id])
+        #expect(register.inService.contains(native.id))
+
+        // Impossible founding entries are still caught in the larger catalog.
+        var missing = restored
+        missing.captain?.models?.wrappedValue.collected.remove(.init(rawValue: "hull.leviathan"))
+        #expect(throws: CommandRejection.self) { try missing.checkCaptain(catalog: later) }
+        missing.captain?.models?.wrappedValue.honors?[CareerDistinctionKey.baseRegister.rawValue] = nil
+        try missing.checkCaptain(catalog: later)
+        var forged = try OrderTestRun(sellSpare: false, origin: .ownName).state
+        forged.captain?.models?.wrappedValue.honors = [CareerDistinctionKey.baseRegister.rawValue: forged.currentTime]
+        #expect(throws: CommandRejection.self) { try forged.checkCaptain(catalog: later) }
+
+        // Registering the new hull completes the full register on its own day.
+        var finished = restored
+        finished.recordPurchase(native.id, catalog: later)
+        #expect(finished.careerRegister(in: later).distinction(.fullRegister)?.earnedAt == finished.currentTime)
+        #expect(finished.careerRegister(in: later).distinction(.baseRegister)?.earnedAt == entered.earnedAt)
+        try finished.checkCaptain(catalog: later)
     }
 
     @Test func damagedHonorsAreRejected() throws {

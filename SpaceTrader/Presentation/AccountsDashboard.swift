@@ -70,6 +70,8 @@ struct AccountsDashboard: View {
         }
         .foregroundStyle(PortPalette.ink)
         .background(PortPalette.deepSteel.ignoresSafeArea())
+        // Contain, so the panel's ID does not replace its keys' own IDs.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("accounts.dashboard")
     }
 
@@ -78,7 +80,8 @@ struct AccountsDashboard: View {
             Image(systemName: "chart.bar.xaxis").font(.title2.bold()).foregroundStyle(PortPalette.brass)
             if store.state.captain != nil {
                 Selector(choices: [false, true], selection: $career) { $0 ? "Career" : "Accounts" }
-                    .frame(maxWidth: 262).accessibilityIdentifier("accounts.section")
+                    .frame(maxWidth: 262)
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("accounts.section")
             } else {
                 Text("Accounts").font(.system(size: 23, weight: .bold))
             }

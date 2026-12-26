@@ -58,6 +58,7 @@ struct CareerDesk: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("career.models")
         .onAppear { show(opening, in: register) }
         .onChange(of: opening) { _, _ in show(opening, in: register) }
@@ -131,13 +132,15 @@ struct CareerDesk: View {
             }
             if !next.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    InstrumentLabel("Next entries within reach")
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: next.count),
-                              spacing: 10) {
+                    InstrumentLabel("Next entries within reach · today → if registered")
+                    // One row of equal plates: the row takes the tallest card's height.
+                    HStack(alignment: .top, spacing: 10) {
                         ForEach(Array(next.enumerated()), id: \.element.model) { index, goal in
                             nextCard(goal, index: index, asking: asking[goal.model])
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -180,10 +183,12 @@ struct CareerDesk: View {
                         HStack(spacing: 6) {
                             Text(entry.title).lineLimit(1).minimumScaleFactor(0.8)
                             Spacer(minLength: 4)
-                            Text(entry.remaining == 1 ? "Completes" : "\(entry.count + 1) / \(entry.goal)").monospaced()
+                            Text(entry.projection).monospaced().lineLimit(1).minimumScaleFactor(0.8)
                                 .foregroundStyle(PortPalette.keyLight)
                         }
                         .font(.caption)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(entry.title + ", " + entry.spokenProjection)
                     }
                     if goal.advances.count > 3 {
                         Text("+ \(goal.advances.count - 3) more").font(.caption).foregroundStyle(PortPalette.secondaryInk)
@@ -197,7 +202,7 @@ struct CareerDesk: View {
                 Spacer(minLength: 0)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(PortPalette.deepSteel.opacity(0.55), in: ClippedPlate())
             .overlay { ClippedPlate().stroke(PortPalette.seam) }
             .contentShape(Rectangle())
@@ -370,6 +375,7 @@ struct CareerDesk: View {
             }
         }
         .padding(inset).frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("career.honor." + entry.key.rawValue)
     }
 
@@ -444,7 +450,7 @@ struct CareerDesk: View {
                                 color: PortPalette.good)
                 }
             }
-            AccountLine(new ? "New" : "Original list", state.purchasePrice(for: model).credits)
+            AccountLine(new ? "New" : "Original list", (new ? state.purchasePrice(for: model) : model.price).credits)
             if !new {
                 if let used = asking[model.id], let port = used.usedAt {
                     AccountLine("Best used · " + catalog.portName(port), used.price.credits, color: PortPalette.instrumentBlue)
@@ -476,16 +482,18 @@ struct CareerDesk: View {
                 Text("Registering it adds to your model count. It advances no open distinction.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
             } else {
-                Text("Registering it advances:").font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                Text("Registering it would advance, from today's count:").font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 ForEach(gains) { entry in
                     Button { openHonor(entry.key) } label: {
                         HStack(spacing: 8) {
                             RegisterSeal(earned: false, glyph: entry.glyph, builder: entry.builder, size: 22)
                             Text(entry.title).fontWeight(.semibold)
                             Spacer(minLength: 4)
-                            Text(entry.remaining == 1 ? "Completes" : "\(entry.count + 1) / \(entry.goal)")
+                            Text(entry.projection)
                                 .font(.callout.monospaced()).foregroundStyle(PortPalette.keyLight)
                         }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(entry.title + ", " + entry.spokenProjection)
                         .padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
                     }
                     .buttonStyle(.console)
@@ -528,6 +536,16 @@ extension CareerDistinction {
         case .builder: "Builder distinction"
         case .collection: "Collection distinction"
         }
+    }
+
+    /// Today's count and the count after registering one more model, so a
+    /// projection never reads as a current total: "1 → 2 / 15".
+    var projection: String {
+        remaining == 1 ? "\(count) → \(goal) / \(goal) · completes" : "\(count) → \(count + 1) / \(goal)"
+    }
+
+    var spokenProjection: String {
+        remaining == 1 ? "completes it at \(goal) of \(goal)" : "from \(count) to \(count + 1) of \(goal)"
     }
 
     /// "Day 51", "Earned" or "3 models to go". Never a forecast.
@@ -689,6 +707,7 @@ private struct LifetimeRecord: View {
             Text("Accounts lists only the latest runs. These totals keep every flight since the license was issued.")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("career.lifetime")
     }
 
