@@ -21,8 +21,8 @@ private extension OrderTestRun {
         return game
     }
 
-    mutating func flyLine(_ id: FreightLaneID) throws {
-        let desk = FreightDesk(state: state, catalog: catalog, planner: navigation, windows: false)
+    mutating func flyLine(_ id: FreightLaneID, profiles: [BurnProfile] = BurnProfile.allCases) throws {
+        let desk = FreightDesk(state: state, catalog: catalog, planner: navigation, windows: false, profiles: profiles)
         let load = try #require(desk.jobs.first { $0.offer.lane.id == id }?.best, "\(id)")
         let offer = try #require(load.offer)
         #expect(load.affordable)
@@ -63,7 +63,26 @@ struct SpecialistLineTests {
         }
     }
 
-    @Test func conversionsEarnOnTheReturnAsWellAsTheOutboundLeg() throws {
+    @Test func clinicBonusDependsOnBurnAndDepartureDate() throws {
+        var slow = try OrderTestRun.atDealer(.shrike)
+        try slow.flyLine("express.dialysis", profiles: [.economy])
+        let economy = try #require(slow.state.ledger.latest)
+        let clinic = try #require(economy.manifest.contract)
+        #expect(economy.contractPayment == clinic.lane.payment)
+
+
+        for offset in [0, 90] {
+            var game = try OrderTestRun.atDealer(.shrike)
+            if offset > 0 { try game.send(.advanceTime(to: game.now.addingDays(offset))) }
+            try game.flyLine("express.dialysis", profiles: [.express])
+            let receipt = try #require(game.state.ledger.latest)
+            let job = try #require(receipt.manifest.contract)
+            let bonus = offset == 0 ? job.lane.earlyBonus : job.lane.priorityBonus
+            #expect(receipt.contractPayment == job.lane.payment + bonus)
+        }
+    }
+
+    @Test(arguments: [0, 90, 365, 720]) func conversionsEarnOnTheReturnAsWellAsTheOutboundLeg(_ offset: Int) throws {
         let routes: [(ShipHullID, ShipSystem, FreightLaneID, FreightLaneID)] = [
             (.shrike, .horizon, "express.permits", "express.deeds"),
             (.albatross, .sunfoil, "packet.dispatches", "packet.processors"),
@@ -74,6 +93,7 @@ struct SpecialistLineTests {
         ]
         for (hull, system, out, back) in routes {
             var game = try OrderTestRun.atDealer(hull, system: system)
+            if offset > 0 { try game.send(.advanceTime(to: game.now.addingDays(offset))) }
             try game.flyLine(out)
             try game.flyLine(back)
         }

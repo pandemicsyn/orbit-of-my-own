@@ -18,7 +18,11 @@ func surveyCollection() throws {
     }
     let target = missing.reduce(100_000) { $0 + game.state.purchasePrice(for: $1) }
     print("Save for \(missing.count) more ships · \(target) cr including travel and operating reserve")
-    for _ in 0..<1_000 {
+    // Scale the old 1,000-flight safety stop with the remaining purchase bill.
+    // At 7,500 cr per trip the collector has room for service and thin returns
+    // below the Massif’s usual earnings. A stalled economy still fails the run.
+    let flightLimit = max(1_000, target / 7_500)
+    for _ in 0..<flightLimit {
         let needsCells = game.state.qualifyingRuns(.tank, in: catalog) < 3
         if game.state.player.credits >= target && !needsCells { break }
         try game.maintain(track: .freight, reserve: 20_000)

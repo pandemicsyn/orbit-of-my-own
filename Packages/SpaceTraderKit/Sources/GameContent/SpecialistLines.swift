@@ -13,7 +13,7 @@ extension ShippingNetwork {
                 id: .shrike, displayName: "Shrike", builder: .kite, tier: .medium, role: "Express courier",
                 description: "Rush dialysis equipment to Mars and bring the patent filings home. A private salon makes room for a second guest.",
                 hold: 18, tank: 120, price: 185_000, dealers: [earth], capabilities: [.secureMail, .expressPost],
-                passengerSeats: 1, dryMass: 73, driveRating: 107, coastBias: -0.94, expressCost: 1.04,
+                passengerSeats: 1, dryMass: 73, driveRating: 107, coastBias: -0.76, expressCost: 1.04,
                 design: .init(plan: .shrike, plating: .ceramic, cabin: .courier), systems: [.horizon, .salon]
             ),
             ShipHullDefinition(
@@ -84,8 +84,8 @@ extension ShippingNetwork {
             FreightLane("Chilled orchard harvest", id: "line.harvest", from: earth, to: mars, cargo: food,
                         quantity: 42, reserve: 194, payment: 10_240, days: 181, earlyDays: 108, earlyBonus: 1_270,
                         priorityDays: 76, priorityBonus: 2_180, requires: [.lineFreight, .refrigeration]),
-            FreightLane("Lunar grid expansion", id: "line.grid", from: mars, to: earth, cargo: machinery,
-                        quantity: 43, reserve: 200, payment: 19_830, days: 265, earlyDays: 148, earlyBonus: 1_260,
+            FreightLane("Lunar grid processors", id: "line.grid", from: mars, to: earth, cargo: chips,
+                        quantity: 58, reserve: 165, payment: 18_960, days: 265, earlyDays: 148, earlyBonus: 1_260,
                         priorityDays: 107, priorityBonus: 2_230, requires: [.lineFreight]),
             FreightLane("Packed field rations", id: "line.rations", from: earth, to: mars, cargo: food,
                         quantity: 57, reserve: 189, payment: 9_640, days: 240, earlyDays: 147, earlyBonus: 930,
