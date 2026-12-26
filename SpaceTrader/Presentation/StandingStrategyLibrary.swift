@@ -105,7 +105,7 @@ struct StrategyFit: Equatable {
             Self.limitedShip(orders, pairing: StandingCombineFit(ship: $0, catalog: catalog))
         }
         let hull = state.player.boardedShip.map {
-            Hull(name: $0.displayName, seats: catalog.hulls[$0.hull]?.passengerSeats ?? 0, tank: $0.fuelCapacity)
+            Hull(name: $0.displayName, seats: catalog.hulls[$0.hull]?.passengerSeats(on: $0) ?? 0, tank: $0.fuelCapacity)
         }
         let credits = state.player.credits, running = state.orders.active != nil
         let causes = Self.causes(orders, hull: hull, credits: credits, running: running)

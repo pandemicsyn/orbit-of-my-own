@@ -320,7 +320,7 @@ struct VoyageProposer {
                 let guest = charter.lane.passenger?.name ?? "A charter guest"
                 return "\(guest) has chartered the whole cabin for \(charter.lane.name). \(names) can’t board that leg with them."
             }
-            let seats = catalog.hulls[hull.hull]?.passengerSeats ?? 0
+            let seats = catalog.hulls[hull.hull]?.passengerSeats(on: hull) ?? 0
             if cabin.seats > seats {
                 return "\(names) need \(seatCount(cabin.seats)). This ship has \(seatCount(seats))."
             }

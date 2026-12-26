@@ -126,8 +126,8 @@ struct DeckStrip: View {
                 line(model.displayName, display.assignment)
                 if let bay = ship.configuration.bay {
                     line(catalog.bayLabel(bay), "\(display.dedicated)/\(bay.capacity)")
-                } else if model.passengerSeats > 0 {
-                    line("Cabin", "\(load.passengerCount)/\(model.passengerSeats)")
+                } else if model.passengerSeats(on: ship) > 0 {
+                    line("Cabin", "\(load.passengerCount)/\(model.passengerSeats(on: ship))")
                 }
                 let general = ship.cargoCapacity - (ship.configuration.bay?.capacity ?? 0)
                 line(ship.configuration.bay == nil ? "Hold" : "General", "\(display.aboard - display.dedicated)/\(general)")

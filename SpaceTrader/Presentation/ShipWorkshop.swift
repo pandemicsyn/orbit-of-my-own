@@ -86,8 +86,9 @@ struct ShipWorkshop: View {
                 AccountLine("Builder mount", ship.system.map { "\($0.spec.name) · \($0.spec.category)" } ?? "Factory")
                 AccountLine("Utility slot", ship.fitting?.title ?? "Empty")
                 AccountLine("Trade value", hull.tradeValue(at: ship.condition, on: harbor.state.currentTime).credits, color: PortPalette.good)
-                if !hull.capabilities.isEmpty {
-                    AccountLine("Specialist work", hull.equipmentLabel)
+                let services = hull.equipmentLabel(on: ship)
+                if !services.isEmpty {
+                    AccountLine("Specialist work", services)
                 }
                 if let bay = ship.configuration.bay {
                     AccountLine("Reserved for \(catalog.bayLabel(bay))", "\(bay.capacity) units")

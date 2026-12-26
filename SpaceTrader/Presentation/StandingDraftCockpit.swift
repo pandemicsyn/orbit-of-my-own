@@ -128,7 +128,7 @@ struct StandingCombineFit: Equatable {
     init(ship: ShipState?, catalog: GameCatalog) {
         self.ship = ship?.displayName ?? "This ship"
         boarded = ship != nil
-        seats = ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
+        seats = ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? 0
         hold = ship?.cargoCapacity ?? 0
     }
 
@@ -223,8 +223,8 @@ enum StandingDraftOrigin: Equatable {
     static func freshTerms(_ state: GameState, catalog: GameCatalog, port: StationID) -> StandingOrders {
         let credits = state.player.credits
         let budget = min(999_999, max(500, credits - credits / 4))
-        let work: StandingOrders.Work = state.player.boardedShip.flatMap { catalog.hulls[$0.hull] }
-            .map { $0.passengerSeats >= 4 ? .passengers : .mixed } ?? .mixed
+        let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? 0
+        let work: StandingOrders.Work = seats >= 4 ? .passengers : .mixed
         return StandingOrders(home: port, work: work, maximumSpend: budget,
                               cashReserve: min(5_000, credits / 5), fuelReserve: 2, minimumNet: 50)
     }

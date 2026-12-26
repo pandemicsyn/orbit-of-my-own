@@ -375,6 +375,22 @@ struct StandingDraftCockpitTests {
         #expect(pipit.note(on: false).contains("same port") && pipit.note(on: false).contains("one landing"))
     }
 
+    @Test func theWorkshopAndOrdersFollowTheFittedPassengerDeck() throws {
+        let store = try emptied()
+        let hull = try #require(store.catalog.hulls[ShipHullID(rawValue: "hull.shrike")])
+        let stock = hull.stockShip(id: try ship(store), serial: 1)
+        let fitted = stock.configured(system: .salon)
+        let orders = StandingCombineFit(ship: fitted, catalog: store.catalog)
+        #expect(hull.equipmentLabel(on: stock) == hull.equipmentLabel)
+        #expect(hull.equipmentLabel(on: fitted).hasPrefix("2 passengers"))
+        #expect(hull.equipmentLabel(on: fitted).contains(ShipCapability.luxuryCabin.title))
+        #expect(orders.seats == 2 && orders.hold == fitted.cargoCapacity)
+        #expect(orders.note(on: true).contains(seatCount(2)))
+        let other = stock.configured(system: .horizon)
+        #expect(StandingCombineFit(ship: other, catalog: store.catalog).seats == 1)
+        #expect(!hull.equipmentLabel(on: other).contains(ShipCapability.luxuryCabin.title))
+    }
+
     // MARK: Forecast in words
 
     /// The pair's preview names the job's freight payment and the party's
