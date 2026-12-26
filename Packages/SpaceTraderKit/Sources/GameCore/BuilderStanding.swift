@@ -264,7 +264,7 @@ public extension GameState {
             let name = registry.commission(previous.commission)?.lanes.first?.name ?? previous.title
             return BuilderNextStep(rung: index, title: target.title, commission: previous.commission, remaining: remaining,
                                    ports: ports(previous.commission),
-                                   requirement: "Deliver \(remaining) more \(name) \(remaining == 1 ? "load" : "loads").",
+                                   requirement: "Complete \(remaining) more \(remaining == 1 ? "delivery" : "deliveries") for “\(name)”.",
                                    yards: target.yards, privilege: target.privilege,
                                    addsPrivilege: addsPrivilege, opens: target.commission)
         }
