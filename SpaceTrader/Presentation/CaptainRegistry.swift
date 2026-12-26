@@ -128,9 +128,9 @@ struct CaptainRegistry: View {
                                 // While the paperwork runs past the footer, the lives
                                 // header offers a jump to its end in place of "Choose one".
                                 let more: (() -> Void)? = overflowing && !atEnd ? {
-                                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
-                                        reader.scrollTo(Self.paperworkEnd, anchor: .bottom)
-                                    }
+                                    // Jump immediately so VoiceOver can follow the dispatch
+                                    // even when the window receives no animation frames.
+                                    reader.scrollTo(Self.paperworkEnd, anchor: .bottom)
                                     dispatchFocus = true
                                 } : nil
                                 lives(width: width, inset: inset, short: short, more: more)
