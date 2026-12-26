@@ -1,6 +1,7 @@
 import Foundation
 import GameContent
 import GameCore
+import ImageIO
 import Testing
 
 struct GameContentTests {
@@ -30,7 +31,10 @@ struct GameContentTests {
         let catalog = project.appendingPathComponent("SpaceTrader/Assets.xcassets")
         for contact in contacts {
             let image = catalog.appendingPathComponent("\(contact.rawValue).imageset/\(contact.rawValue).png")
-            #expect(FileManager.default.fileExists(atPath: image.path), "Missing \(contact.rawValue)")
+            let source = try #require(CGImageSourceCreateWithURL(image as CFURL, nil), "Missing \(contact.rawValue)")
+            let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            #expect(properties[kCGImagePropertyPixelWidth] as? Int == 256, "\(contact.rawValue) width")
+            #expect(properties[kCGImagePropertyPixelHeight] as? Int == 256, "\(contact.rawValue) height")
         }
     }
 
