@@ -119,9 +119,9 @@ extension GameState {
         if let job = offer.commission {
             guard offer.eventID == nil, let registry = catalog.registry, captain?.available(job, in: registry) == true else { throw invalid }
         }
-        let rates = offer.commission == nil && offer.eventID == nil
-            ? catalog.registry.map { premiums(for: offer.originalLane, registry: $0) } ?? [] : []
-        guard offer.premiums == rates, checkMarketTerms(offer, catalog: catalog) else { throw invalid }
+        let rated = offer.commission == nil && offer.eventID == nil
+        guard rated ? hasCareerPremiums(offer, catalog: catalog) : offer.premiums.isEmpty,
+              checkMarketTerms(offer, catalog: catalog) else { throw invalid }
     }
 
     mutating func restoreFreight(catalog: GameCatalog) throws {
@@ -140,7 +140,8 @@ extension GameState {
             if saved.eventID != nil { return saved }
             guard board.postedAt == saved.postedAt else { throw invalid }
             guard let lane = saved.definition(in: catalog), !withdrawn(lane, catalog: catalog) else { return nil }
-            let rates = saved.commission == nil ? catalog.registry.map { premiums(for: lane, registry: $0) } ?? [] : []
+            // `checkSnapshot` matched these to the captain's rates at posting.
+            let rates = saved.commission == nil ? saved.premiums : []
             // The market terms were fixed at posting. Keep them until the
             // next board, even if the lane's catalog rate was rebalanced.
             // A release that changed the lane's buyer or equipment drops
