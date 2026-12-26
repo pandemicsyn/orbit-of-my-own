@@ -50,6 +50,12 @@ The first purchase takes **at least 25 paid trips**. Open **Shipyard** to check 
 
 A new freight rack or auxiliary tank costs 2,400 cr before rigging, or 1,920 cr with the parts discount. The tank trades four general units for 18 more fuel units. Every ship has one utility slot and one builder mount. A new installation on a larger ship requires [one-time rigging](#builder-systems).
 
+### Your merchant register
+
+Open **Accounts → Career** to see which models you’ve flown and what a purchase would add to your record. You can trade in a ship without losing its entry. Buying it back restores that vessel to your hangar and leaves your model count unchanged.
+
+The register recognizes your first step up in class, a whole builder’s line, and a collection spanning every yard. Check a model’s license requirement before setting a savings target. A retired model may be available secondhand. Past distinctions stay on the record when a new model joins a line.
+
 ## Where to buy
 
 Open **Shipyard → All models** to browse the four builders. Switch **By builder** to **By price** to compare the whole catalog. Select a distant dealer to plan a flight or price a Starliner ticket. New hulls come with a full tank. Purchase and trade require a personal visit. The old ship keeps its fuel up to its stock tank capacity.
@@ -118,7 +124,7 @@ Select a local ship in **Hangar**. You can paint, service or change the builder 
 
 The original Cicada is now a **Meridian** light freighter. It keeps its registration, hatch, cargo and cabin sound. An already fitted Kite Dart or Longwing can stay aboard. After removal, use a compatible Kite ship to fit that part again. New Cicada refits use Stacker or Relay.
 
-Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. The parts discount saves 20% on new systems. When you swap equipment or choose **Store parts here** on a trade, removed equipment stays in that port’s locker. Choose **Sell fitted** to leave it aboard for extra credit. Stored parts cost nothing to reuse. A new mount can still need rigging. The workshop refuses a change that would discard cargo or fuel.
+Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. Completing [shipbuilder commissions](CAPTAINS_AND_EVENTS.md#getting-to-know-a-shipyard) opens additional parts counters, including some at ports without a local hull dealer. The parts discount saves 20% on new systems. When you swap equipment or choose **Store parts here** on a trade, removed equipment stays in that port’s locker. Choose **Sell fitted** to leave it aboard for extra credit. Stored parts cost nothing to reuse. A new mount can still need rigging. The workshop refuses a change that would discard cargo or fuel.
 
 | Maker | System | Price | Effect |
 | --- | --- | ---: | --- |

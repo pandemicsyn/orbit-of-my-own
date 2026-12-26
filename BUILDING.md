@@ -192,6 +192,14 @@ swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 3. Deliver **Relief engineer** in the Pipit or **Arcadia coolant** in the Cicada, then finish **Belt Three spares** in time. Open the portrait, select Vale’s offer and check the buyer, tonnage, pay and both deadlines. Vale offers six, ten or twenty water when the ship can carry them.
 4. The [captain art exporter](ArtSource/Captains/PROMPTS.md) uses the Swift toolchain. All exported images are checked into the asset catalog. Normal builds need no asset generation.
 
+### Beta 26 · Careers and relationships
+
+1. Open the license office at laptop size and on a large desktop. Switch among the three starts. Check callsign, homeworld and hull, the deadline and base pay against the freight board, all ten portrait choices and keyboard access to Sign. Cancel a new draft and return to the original captain.
+2. End a standing line on the sixth paid flight. Open the log from each origin after a return. Check the portrait and pickup port, read the job, return without committing and verify that the wallet, cargo and clock are unchanged. No private offer should replace a public job.
+3. Use separate copies to deliver one bid, choose its rival, decline both and miss the deadline. Save in flight and at the decision boundary. Verify a single payment and the right later letter after an absence. Let the ledger roll over. Check a strike from all three backgrounds, including a letter read after the event ended.
+4. Earn a remote parts counter. Check the deal from a compatible hull and the expiry of local supply. Compare the cost of reusing a part from a locker with the cost of buying one. Check both quotes on an older license after earning the same rate. Trade and buy back the same hull. The serial returns and the collection grows only for a new model.
+5. Compare a save made before the personal story trigger with one on or past it. Keep existing freight, terms and independent story packs intact. Confirm a Game Master can rehearse a conditional follow-up without learning an ending or changing the live career.
+
 ## Port control guide checks
 
 Use the isolated, silent build above. The guide keeps a separate preference and history for each captain. The first captain keeps the original preference key. An existing signed captain without those preferences starts with hints off. Temporary captains have independent, in-memory progress.

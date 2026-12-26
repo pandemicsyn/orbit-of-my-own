@@ -54,7 +54,7 @@ The family stays close. They send a message from the galley on departure day.
 
 > “Send us a copy of your first paid invoice. Your dad’s already bought a frame. Says it was on sale.”
 
-Your family frames the first paid invoice. Once you earn a repeat customer, both family ships are booked and a regular needs a hand. **Family overflow** offers one optional paid load. The departure and cargo depend on where you take the job. The two family ships stay under family command.
+Your family frames the first paid invoice. Once you earn a repeat customer, Kit writes about a buyer who has asked for you. **Family overflow** offers one optional paid load. The departure and cargo depend on where you take the job.
 
 > “We’ve got a buyer asking for you by name. What’s your rate, Captain?”
 
@@ -74,7 +74,7 @@ Read as much or as little as you like. Reviewing a job does not sign it. Check t
 
 ### Regular customers
 
-A paid contract earns one delivery at the receiving port. The first makes you **Known**. The second makes you a **Regular** and earns 5% more base pay on future standard freight bound there. Applicable Ceres, mail and port rates add together before rounding down to whole credits. The job and receipt show the amounts. Private and Wire deliveries count toward standing and pay their own posted rates. Spot sales, passenger visits and missed deadlines earn no delivery credit.
+A paid contract earns one delivery at the receiving port. The first makes you **Known**. The second makes you a **Regular** and earns 5% more base pay on future standard freight bound there. The 15% mail rate takes precedence over the Belt Rat’s 10% rate out of Ceres. Either can combine with the 5% destination bonus. A regular with both rates, carrying mail from Ceres to Mars, gets 20% above base pay. Fractions round down after combining the rates. Posted jobs keep their original terms. The job and receipt show the amounts. Private and Wire deliveries count toward standing and pay their own posted rates. Spot sales, passenger visits and missed deadlines earn no delivery credit.
 
 After [Arcadia coolant](ECONOMY_PLAN.md#play-the-first-two-deliveries), Mars offers two ways to meet a regular customer.
 
@@ -89,6 +89,21 @@ Select a private job in the log to review the board. The **Sign by** date belong
 See [Adding freight and recurring customers](ADDING_FREIGHT_AND_STORIES.md) for a worked example of a follow-up contract. The introduction, conditions, cargo, payment, allocation and thank-you letter live in the content package.
 
 A booked flight, approved route or Starliner trip can finish while the game is closed. Pause holds the game at the same instant through relaunch. The simulation uses elapsed time at ×1 through the final arrival and leaves the next decision to you. A fresh docked absence advances up to 365 game days. The [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) compare foreground trips with overnight arrivals and repeat loads of the same checkpoint.
+
+### Getting to know a shipyard
+
+Bring a load to Mars twice and Bram Okeke will know your name. The jobs he offers count toward Meridian standing even when you fly another maker’s ship. You can revisit your contacts from the captain’s log.
+
+| Contact | How to meet | First counter | Second counter | Preferred terms |
+| --- | --- | --- | --- | --- |
+| Nia Sato · Kite | Visit Earth-Luna and complete a delivery | Mars | Venus | 15% more base pay on regular mail |
+| Bram Okeke · Meridian | Complete two deliveries to Mars | Vesta | Callisto | 5% off new Meridian hulls |
+| Darya Volkov · Caldera | Visit Mercury or deliver to the same port three times | Earth-Luna | Vesta | 20% off new utility and builder parts |
+| Sol Almeida · Pelagic | Visit Venus or Callisto | Ceres | Mars | Pelagic work and fitting access |
+
+Each builder tracks its own jobs. Finish two loads to become **Known** and gain the first counter. Complete three more to become **Trusted**, gain the second counter and open a standing account for another twenty loads. Work for as many builders as you like.
+
+The new counters sell compatible parts. Hull dealers still have their own territories and a withdrawn part can go out of stock. Check [Refit](SHIPS_AND_STARLINERS.md#builder-systems) before flying over. A parts discount leaves the rigging charge alone. A Meridian discount reduces the new price before the dealer subtracts your trade allowance.
 
 ## 1. Start small and keep a reason to fly the starter
 
