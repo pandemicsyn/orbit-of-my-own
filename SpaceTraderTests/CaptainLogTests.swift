@@ -369,6 +369,59 @@ struct CaptainLogTests {
         #expect(ports.filter { $0.firstVisit != nil }.count == record.visits.count)
     }
 
+    /// A built-in correspondent groups under the license's own story only.
+    /// Someone from another origin's story, and every built-in for a license
+    /// with no personal story, files under Ports and desks with the same
+    /// card, portrait and history. Builders keep their own group.
+    @Test(arguments: [CaptainOrigin.ownName, .offWatch, .beltRat, .courier, .dockworker, .corporate])
+    func peopleFromAnotherLifeFileUnderPortsAndDesks(_ origin: CaptainOrigin) throws {
+        let store = try signed(origin)
+        let catalog = store.catalog
+        let registry = try #require(catalog.registry)
+        let record = try #require(store.state.captain)
+        let lives = try #require(catalog.lives)
+        let own = lives.campaign(for: origin)
+        func expected(_ id: String) -> LogPerson.Circle? {
+            guard let own, own.contact(id) != nil else { return .desks }
+            return nil
+        }
+        for who in Correspondent.cast {
+            let card = LogCast.person(who, catalog: catalog, origin: origin)
+            if let desks = expected(who.id.rawValue) {
+                #expect(card.circle == desks, "\(who.name) is not in this captain’s own story")
+            } else {
+                #expect(card.circle.title == own?.title)
+            }
+            #expect(card.key == .builtIn(who.id.rawValue) && card.portrait == who.portrait.rawValue && card.pack == nil)
+        }
+
+        // Imani's port work at Ceres groups the same way as her letters.
+        let imani = try #require(LogCast.author(of: .vale, record: record, registry: registry, catalog: catalog))
+        let north = try #require(registry.commissions.first { $0.id == "north-cut.frame" })
+        let project = try #require(LogCast.author(of: north, record: record, registry: registry, catalog: catalog))
+        #expect(imani.key == .builtIn("imani") && project.key == imani.key && project.circle == imani.circle)
+        #expect(imani.portrait == "character.ceres.trade-authority")
+        let belt = try #require(lives.campaign(for: .beltRat))
+        if origin == .beltRat {
+            #expect(imani.circle.title == belt.title)
+        } else {
+            #expect(imani.circle == .desks, "Never under a story this captain cannot play")
+        }
+        for yard in registry.builders {
+            #expect(LogCast.person(yard, catalog: catalog).circle == .builders)
+        }
+
+        // The People page agrees, card by card.
+        for card in try cast(store).people where !card.isGuest && !card.isBuilder {
+            guard case .builtIn(let id) = card.key else { continue }
+            if let desks = expected(id) {
+                #expect(card.circle == desks, "\(card.name) files under Ports and desks")
+            } else {
+                #expect(card.circle.title == own?.title)
+            }
+        }
+    }
+
     /// Header, tabs and actions stay reachable inside the panel, and the
     /// Inbox opens from a request card without touching the career.
     @Test
