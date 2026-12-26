@@ -29,6 +29,7 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 11. **Beta 24 · [Trading systems and the ship’s console](#beta-24--trading-systems-and-the-ships-console).** Review commitments at each stop, see why a line paused and follow its earnings across a long absence. Keep decisions in the game window.
 12. **Beta 25 · [Smarter idle trading](#beta-25--smarter-idle-trading).** Give one ship a circuit, decide which loads it can carry together and keep a set of instructions for the next run.
 13. **Beta 26 · [Careers, relationships & living stories](#beta-26--careers-relationships--living-stories).** Three origins, a recurring cast, earned privileges, four shipbuilders and a history of the ships you collected.
+14. **Beta 27 · [Ship diversity and specialization](#beta-27--ship-diversity-and-specialization).** Choose between tight deadlines, a hold shared by several buyers and an express service to the outer ports. Decide when a conversion can earn its price back.
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
 
@@ -108,10 +109,32 @@ Game Masters can [write and rehearse follow-ups](ORBIT_CAMPAIGNS.md#follow-a-cap
 
 **Checking continuity.** Across 52 older saves and 240 further steps, each old offer survived alongside any new personal work. Another 19 runs covering 282 steps kept their financial results. All 32 clock comparisons agreed at the same game time, including the idle time left after an order stopped. The [release checklist](BUILDING.md#beta-26--careers-and-relationships) covers the in-game controls, access permissions and external Game Master rehearsal.
 
-## After beta 26
+## Beta 27 · Ship diversity and specialization
 
-- **Beta 27 · Ship diversity.** Test paying work for the [express courier, heavy freighter and deep-range packet](SHIP_PROGRESSION.md#next-hulls). Compare large upgrades, including solar sails, by the flights needed to cover the price.
+**Which ship do I want to earn my living on?** A courier should be able to reach an epic packet while flying express jobs. A freight captain should have a reason to fill an enclosed deck for several different buyers. Keep one captain at the controls and the other ships where you parked them.
+
+### Start with the work
+
+- **Kite Shrike · medium express courier, Earth-Luna.** A clinic needs its shipment in time for the next shift. A traveler wants the same flight. Weigh the deadline bonus against the room needed for a second paying guest. Offer urgent medical work, priority documents and executive charters.
+- **Meridian Bastion · large heavy freighter, Mars.** Combine industrial orders for different destinations. Show what unloads at each stop, who owns the remaining cargo and what each deadline means for the rest of the trip. Offer chilled agricultural loads to a properly equipped hold. Keep the Gantry and Massif useful on their own routes.
+- **Kite Albatross · epic deep-range packet, Neptune.** Carry diplomatic passengers, dispatches and scarce high-value consignments over long distances. Give the captain a paying return and a reason to try a different burn, fit or route on the way home.
+
+### Make the fit a business decision
+
+- Keep one builder mount and one utility mount. Compare long-range propulsion, a luxury cabin, refrigerated freight, high-density stowage and a solar sail. Tell the captain what fits, what the conversion displaces, what it costs today and how many comparable flights would recover that cost. Identify routes where it will never pay for itself through fuel savings alone.
+- Give regular shipyard customers prototype evaluation work and an earned special edition. Explain how to qualify and where to collect it. Preserve ordinary purchases, existing discounts and access to previously fitted hardware.
+- Use the [fleet drawings](ArtSource/Studies/Fleet/README.md) for stock hulls, structural conversions and lived-in cutaways. Keep the crew passage, stores, bunks, airlock, dock supports and handling gear clear on every build. Review at the berth, in Ship plans and in the small flight view.
+
+### Release checks
+
+1. Fly paid loads both ways before committing to the art. Compare stock and fitted profit per departure and per game day with existing ships, across several starting dates. Include loading cash, service, missed bonuses and thin returns. Keep the [roughly 20-hour mixed-play goal](SHIP_PROGRESSION.md#buying-the-next-ship) for a first epic ship.
+2. Play the courier, the multi-stop freight run and the outer route in the Mac app. Check the break-even estimate against the actual receipts. Compare a standing run with the same time spent away. A private prototype invitation remains the captain’s choice.
+3. Open older careers with signed freight, installed packs, parked ships and active or paused orders. Check the register, save and reload after a conversion, then fly a paying job. Ship one signed Apple silicon prerelease through GitHub and Sparkle.
+
+## After beta 27
+
 - **Beta 28 · Regional navigation.** Try local connections around Jupiter and a remote supply depot. Evaluate [Ganymede, Titania and Triton](#possible-next-ports) against the trade and recovery checks below.
+- **Beta 29 · Proposed economic expansion.** Let rival industries compete for inputs, bring more construction projects online and let settlements grow or lose traffic as supply routes change.
 
 [Hiring a captain](#deferred--first-hired-captain) stays deferred while the solo career develops.
 
