@@ -275,6 +275,9 @@ struct ContentView: View {
             case .captain(let dock):
                 if let record = store.state.captain, let registry = store.catalog.registry {
                     CaptainLog(store: store, record: record, registry: registry, dock: dock, close: closePanel)
+                        .environment(\.shipbuildersDesk, ShipbuildersDesk { store, dock, close in
+                            ShipbuilderContacts(store: store, dock: dock, close: close)
+                        })
                         .transition(surfaceTransition)
                 }
             case .accounts:
