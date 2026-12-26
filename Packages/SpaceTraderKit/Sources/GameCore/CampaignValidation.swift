@@ -10,7 +10,7 @@ extension OrbitDocument {
         // Campaigns that depend on the captain's private career, directly or
         // through an ending, in this draft or any installed revision of the
         // pack. Bundled stories are exempt.
-        let personal = catalog.personalCampaigns(in: namespace, adding: arcs)
+        let personal = catalog.personalCampaigns(in: namespace, adding: arcs, before: revision)
         for (i, arc) in arcs.enumerated() {
             let root = "campaigns[\(i)]"
             try Self.identifier(arc.id, field: root + ".id")
@@ -35,7 +35,7 @@ extension OrbitDocument {
                 try gate.checkCareer(in: catalog, field: root + ".when")
             }
             if personal.contains(arc.id), !namespace.hasPrefix("orbit."), arc.changesIndustry {
-                throw ContentError(root + ".when", "A campaign that depends on private career progress cannot change an industrial site. Remove industry from its steps and outcomes.")
+                throw ContentError(root + ".when", "A campaign that depends on private career progress, here or in an earlier revision, cannot change an industrial site. Remove industry from its steps and outcomes.")
             }
             guard (1...8).contains(arc.contacts.count), Set(arc.contacts.map(\.id)).count == arc.contacts.count else {
                 throw ContentError(root + ".contacts", "Supply 1–8 distinct contacts.")
@@ -103,7 +103,7 @@ private extension Campaign.Trigger {
             throw ContentError(field + ".paidTrips", "Choose 1–10000 paid trips.")
         }
         if let hull = collected, catalog.hulls[ShipHullID(rawValue: hull)] == nil {
-            throw ContentError(field + ".collected", "Unknown ship model. Use a hull ID from get_universe.")
+            throw ContentError(field + ".collected", "Unknown or pack-supplied ship model. Use a hull the game supplies from get_universe.")
         }
         if let terms = commission {
             guard let job = catalog.registry?.commission(CaptainCommission(rawValue: terms.id)) else {

@@ -138,8 +138,12 @@ extension GameCatalog {
     /// Campaigns in a namespace that depend on private career progress,
     /// directly or through an ending, across every installed revision and
     /// an optional draft. A revision can never make such a campaign public.
-    func personalCampaigns(in namespace: String, adding draft: [Campaign] = []) -> Set<String> {
-        let arcs = contentPacks.filter { $0.id == namespace }.flatMap(\.campaigns) + draft
+    /// Pass `before` to consider only revisions older than the one being
+    /// checked, so re-validating an installed revision never inherits a
+    /// restriction that a newer one introduced.
+    func personalCampaigns(in namespace: String, adding draft: [Campaign] = [], before revision: Int? = nil) -> Set<String> {
+        let arcs = contentPacks.filter { pin in pin.id == namespace && (revision.map { pin.revision < $0 } ?? true) }
+            .flatMap(\.campaigns) + draft
         var found = Set(arcs.filter { $0.when?.isPrivate == true }.map(\.id))
         while true {
             let next = found.union(arcs.filter { arc in arc.when?.ending.map { found.contains($0.campaign) } == true }.map(\.id))

@@ -62,7 +62,7 @@ The Wire needs to be open. Every supplied condition in the optional `when` objec
 
 The last four conditions read the captain's private career. The game checks them locally when that fact changes, such as after an arrival, a purchase, a postcard, a Belt shift, a decision or a missed deadline. Each fact only grows, so a campaign introduced once stays valid after a save, a trade-in or a long absence. Validation and rehearsal use the catalog alone. They never report whether this captain qualifies, owns a model, has heard from a customer or reached an ending.
 
-A campaign that uses `paidTrips`, `collected`, `commission` or `personal` cannot change an industrial site. The same rule applies to any later campaign that depends on its `ending`. Once any installed revision gates a campaign privately, a later revision cannot make it public. Otherwise public industry would reveal when a private condition held. Use letters and private jobs instead. Earlier conditions keep their existing powers, and existing packs are unaffected.
+A campaign that uses `paidTrips`, `collected`, `commission` or `personal` cannot change an industrial site. The same rule applies to any later campaign that depends on its `ending`. Once any installed revision gates a campaign privately, a later revision cannot make it public. A later revision can make a public campaign private if it also removes the campaign's industry. A run that has already started keeps its original revision. Otherwise public industry would reveal when a private condition held. Use letters and private jobs instead. Earlier conditions keep their existing powers, and existing packs are unaffected.
 
 ```json
 {

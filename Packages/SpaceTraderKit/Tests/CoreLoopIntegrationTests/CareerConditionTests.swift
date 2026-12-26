@@ -179,6 +179,9 @@ struct CareerConditionTests {
         #expect { try installed.installingContent(pack([errand("note", when: ["deliveries": 1]), sequel], revision: 2)) } throws: {
             ($0 as? ContentError)?.field == "campaigns[1].when"
         }
+        // The other direction is allowed once the industry is gone.
+        let industrial = try GameContent.newCareer.catalog.installingContent(pack([loud]))
+        _ = try industrial.installingContent(pack([errand("note", when: ["collected": "hull.mule"])], revision: 2))
         let quiet = try installed.installingContent(pack([errand("note", when: ["deliveries": 1])], revision: 2))
         #expect(quiet.isPrivatelyGated(try #require(quiet.currentPacks.first { $0.id == "ceres.letters" }?.campaigns.first)))
     }
@@ -284,12 +287,16 @@ struct CareerConditionTests {
         var game = try OrderTestRun()
         try game.openWire()
         let starter = try #require(game.state.player.boardedShip?.hull.rawValue)
-        let gate: Object = ["collected": starter, "paidTrips": 1]
+        let gate: Object = ["collected": starter, "paidTrips": 2]
         game.catalog = try game.catalog.installingContent(pack([errand("note", when: gate)]))
-        try game.state.beginCampaigns(catalog: game.catalog)
-        #expect(run("note", in: game.state) != nil)
+        // Two careers that differ only in a private fact: one more paid trip.
         var never = game
-        never.state = game.state.withoutCampaign(try #require(run("note", in: game.state)?.id))
+        try game.state.ledger.recordOtherPaidTrip()
+        try game.state.beginCampaigns(catalog: game.catalog)
+        try never.state.beginCampaigns(catalog: never.catalog)
+        #expect(run("note", in: game.state) != nil)
+        #expect(run("note", in: never.state) == nil)
+        #expect(game.state.board.offers.count > never.state.board.offers.count)
         let revision = try pack([errand("note", when: gate)], revision: 2)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
