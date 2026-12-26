@@ -580,6 +580,8 @@ enum CampaignDecline {
         }
         let art: WorldEventKind = arc.affectedSites.contains("arcadia.works") ? .foundry : .yard
         let dateline = [arc.title, sender.map { $0.name + " / " + $0.role }].compactMap { $0 }.joined(separator: "  ·  ")
+        let face = sender != nil && LogCast.trusted(run.source, in: catalog)
+            ? LogCast.person(step.sender, in: arc, source: run.source, catalog: catalog) : nil
         return GameDialog("Decline this dispatch?", department: department,
                           reading: "Due " + GameTimeText.day(visit.deadline),
                           message: both ? "This closes both bids in the dispatch immediately. Neither job stays on the board."
@@ -594,7 +596,15 @@ enum CampaignDecline {
                           ],
                           cancel: GameDialogCancel("Keep the dispatch", id: "wire.campaign.decline.keep"))
             .hero { WirePlateArt(image: catalog.wireImage(art, source: run.source), caption: dateline) }
-            .emblem { WireSeal(mark: sender.map { .initials($0.name) } ?? .symbol("envelope.fill")) }
+            .emblem {
+                // The game's own correspondents keep their portrait here, as in
+                // the letter and its bids. Guests and missing art keep the seal.
+                if let face, ContactArt.available(face.portrait) != nil {
+                    LogFace(person: face, side: 64)
+                } else {
+                    WireSeal(mark: sender.map { .initials($0.name) } ?? .symbol("envelope.fill"))
+                }
+            }
             .details { WireTerms(terms: terms) }
     }
 
