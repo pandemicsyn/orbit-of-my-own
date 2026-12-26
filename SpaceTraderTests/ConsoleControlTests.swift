@@ -179,6 +179,19 @@ struct ConsoleControlTests {
         for id in ["license.origin.ownName", "license.origin.offWatch", "license.origin.beltRat", "license.dispatch"] {
             #expect(element(id, in: host) != nil, "\(id) stays reachable in the paperwork")
         }
+        // On a laptop every portrait key is fully visible on first view:
+        // inside the paperwork and clear of the footer (AppKit's y runs up).
+        if size.width >= 1_000 {
+            let footer = try #require(element("license.footer", in: host))
+            let top = try #require(read(footer, "accessibilityFrame") as? NSRect).maxY
+            for portrait in CaptainPortrait.allCases {
+                let key = try #require(element("license.portrait.\(portrait.rawValue)", in: host))
+                let frame = try #require(read(key, "accessibilityFrame") as? NSRect)
+                #expect(frame.width >= 40 && frame.height >= 40, "\(portrait.rawValue) keeps its size: \(frame)")
+                #expect(frame.minY >= top && scroll.contains(frame),
+                        "\(portrait.rawValue) is above the footer at \(size), returning \(returning): \(frame), footer top \(top)")
+            }
+        }
         #expect(store.state == state && store.needsLicense, "Previewing the opening jobs signs nothing")
     }
 

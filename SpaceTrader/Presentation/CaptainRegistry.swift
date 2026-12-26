@@ -13,6 +13,8 @@ struct CaptainRegistry: View {
     @State private var hints: Bool
     @State private var paperwork: CGFloat = 0
     @State private var chrome = (top: CGFloat(0), bottom: CGFloat(0))
+    @State private var livesHeight: CGFloat = 0
+    @State private var moreBelow = false
     @State private var openings = OpeningJobs()
     @State private var error: String?
     @FocusState private var focus: Field?
@@ -54,6 +56,13 @@ struct CaptainRegistry: View {
             let fit = room - chrome.top - chrome.bottom
             let cramped = paperwork > 0 && fit < min(160, paperwork)
             let scroll: CGFloat? = paperwork > 0 ? (cramped ? paperwork : min(paperwork, fit)) : nil
+            // On a short, wide window only the featured portrait shrinks, so
+            // the ten portrait keys keep their size and sit above the footer
+            // on first view. The column width, and so each key, is unchanged.
+            let keys = ((photo - 24) / 5).rounded(.down) * 2 + 6
+            let below: CGFloat = 1 + 14 + 13 + 16 + 13 + keys + 12
+            let featured = short && !narrow && livesHeight > 0 ?
+                max(72, min(photo, (fit - livesHeight - below).rounded(.down))) : photo
             ScrollView(cramped ? .vertical : []) {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
@@ -102,11 +111,12 @@ struct CaptainRegistry: View {
                                 DockRule()
                             }
                             lives(width: width, inset: inset, short: short)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { livesHeight = $0 }
                             DockRule()
                             let layout = narrow ? AnyLayout(VStackLayout(spacing: 21)) :
                                 AnyLayout(HStackLayout(alignment: short ? .top : .center, spacing: inset))
                             layout {
-                                portraitPicker(size: photo, narrow: narrow)
+                                portraitPicker(size: photo, featured: featured, narrow: narrow)
                                 if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
                                 credentials(compact: width < 895)
                             }
@@ -120,6 +130,13 @@ struct CaptainRegistry: View {
                     .frame(height: scroll)
                     .scrollDismissesKeyboard(.interactively)
                     .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(scroll.map { $0 < paperwork } == true ? .visible : .automatic)
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.containerSize.height < geometry.contentSize.height - 12
+                    } action: { _, more in moreBelow = more }
+                    .overlay(alignment: .bottomTrailing) {
+                        if moreBelow && !cramped { MoreBelow().padding(.trailing, inset).padding(.bottom, 8) }
+                    }
                     .accessibilityIdentifier("license.paperwork")
                     VStack(spacing: 0) {
                         DockRule()
@@ -204,12 +221,12 @@ struct CaptainRegistry: View {
                                    startPoint: .leading, endPoint: .trailing))
     }
 
-    private func portraitPicker(size: CGFloat, narrow: Bool) -> some View {
+    private func portraitPicker(size: CGFloat, featured: CGFloat, narrow: Bool) -> some View {
         let gap: CGFloat = 6
         let side = ((size - gap * 4) / 5).rounded(.down)
         return VStack(spacing: 13) {
             ZStack {
-                CaptainPhoto(portrait: draft.portrait, side: narrow ? min(size, 208) : size)
+                CaptainPhoto(portrait: draft.portrait, side: narrow ? min(size, 208) : featured)
                 Viewfinder().stroke(PortPalette.keyLight, lineWidth: 2).padding(9)
             }
             .fixedSize()
@@ -558,6 +575,8 @@ struct CaptainRegistry: View {
         .padding(.horizontal, narrow ? 14 : 26)
         .padding(.vertical, narrow || short ? 10 : 16)
         .background(PortPalette.deepSteel.opacity(0.88))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("license.footer")
     }
 
     private func sign() {
@@ -660,6 +679,28 @@ struct WorldBadge: View {
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// A small key-light tag under the story column while the story and first
+/// dispatch continue below. It sits clear of the portrait keys and never
+/// takes a click or focus.
+private struct MoreBelow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Story and first dispatch below").font(.system(size: 11, weight: .semibold))
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+        }
+        .foregroundStyle(PortPalette.keyLight)
+        .padding(.horizontal, 10).frame(minHeight: 22)
+        .background(PortPalette.deepSteel.opacity(0.94), in: ClippedPlate(cut: 4))
+        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
+        .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .transition(reduced ? .identity : .opacity)
     }
 }
 
